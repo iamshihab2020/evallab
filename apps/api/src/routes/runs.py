@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -20,6 +20,7 @@ from src.models import (
     CompareInsight,
     JudgeRubric,
     Run,
+    TestCase,
     TestSet,
 )
 from src.schemas import (
@@ -33,7 +34,7 @@ from src.schemas import (
     RunStart,
 )
 from src.services.clustering import cluster_failures
-from src.services.diff_analyzer import explain_diff
+from src.services.diff_analyzer import PromptSnapshot, explain_diff
 from src.services.exporter import export_run_md
 from src.services.manifest import (
     DEFAULT_PROVIDER,
@@ -62,6 +63,11 @@ async def start_run(
     test_set = await db.get(TestSet, body.test_set_id)
     if test_set is None:
         raise HTTPException(404, "Test set not found")
+    case_count = await db.scalar(
+        select(func.count(TestCase.id)).where(TestCase.test_set_id == body.test_set_id),
+    )
+    if not case_count:
+        raise HTTPException(400, "This test set has no cases. Add at least one before running it.")
     agent = await db.get(Agent, body.agent_id)
     if agent is None:
         raise HTTPException(404, "Agent not found")
@@ -447,6 +453,24 @@ async def cluster_run_failures(
     return clusters
 
 
+async def _prompt_snapshot(db: AsyncSession, run: Run) -> PromptSnapshot | None:
+    """The prompt a run actually used: its pinned version, else the live agent."""
+    agent = await db.get(Agent, run.agent_id)
+    if agent is None:
+        return None
+    version = (
+        await db.get(AgentVersion, run.agent_version_id)
+        if run.agent_version_id is not None
+        else None
+    )
+    if version is None:
+        return PromptSnapshot(name=agent.name, system_prompt=agent.system_prompt)
+    return PromptSnapshot(
+        name=f"{agent.name} v{version.version}",
+        system_prompt=version.system_prompt,
+    )
+
+
 @router.post("/compare/explain", response_model=CompareInsightContent)
 async def explain_compare(
     a: UUID = Query(...),
@@ -470,26 +494,13 @@ async def explain_compare(
     if run_a.status != "completed" or run_b.status != "completed":
         raise HTTPException(409, "Both runs must be completed.")
 
-    agent_a = await db.get(Agent, run_a.agent_id)
-    agent_b = await db.get(Agent, run_b.agent_id)
-    if agent_a is None or agent_b is None:
+    # Read each side's prompt from its pinned version into a plain snapshot.
+    # Two versions of one agent share a single Agent row, so copying the
+    # prompts onto ORM objects would make both sides the same prompt.
+    prompt_a = await _prompt_snapshot(db, run_a)
+    prompt_b = await _prompt_snapshot(db, run_b)
+    if prompt_a is None or prompt_b is None:
         raise HTTPException(404, "Agent for one or both runs not found")
-
-    # Use the pinned versions' prompts so the explanation matches what actually
-    # ran, even if the live agents have since been edited. Expunge the agents
-    # from the session before mutating so SQLAlchemy doesn't UPDATE them on
-    # commit.
-    db.expunge(agent_a)
-    db.expunge(agent_b)
-    for agent_obj, run_obj in ((agent_a, run_a), (agent_b, run_b)):
-        if run_obj.agent_version_id is None:
-            continue
-        version = await db.get(AgentVersion, run_obj.agent_version_id)
-        if version is not None:
-            agent_obj.system_prompt = version.system_prompt
-            agent_obj.model = version.model
-            agent_obj.temperature = version.temperature
-            agent_obj.max_tokens = version.max_tokens
 
     cr_stmt = (
         select(CaseResult)
@@ -533,8 +544,8 @@ async def explain_compare(
     insight = await explain_diff(
         # Today's model, not the runs' judge model — see cluster_run_failures.
         model=DEFAULT_MODEL,
-        agent_a=agent_a,
-        agent_b=agent_b,
+        prompt_a=prompt_a,
+        prompt_b=prompt_b,
         pass_rate_a=stats_a.pass_rate,
         pass_rate_b=stats_b.pass_rate,
         avg_score_a=stats_a.avg_score,

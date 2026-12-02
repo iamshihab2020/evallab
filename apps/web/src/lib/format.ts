@@ -20,6 +20,11 @@ export function toPct(rate: number): number {
   return tenths(rate) / 10;
 }
 
+/** A 0-1 rate as display text, always one decimal: 0.6 -> "60.0%". */
+export function formatPct(rate: number): string {
+  return `${toPct(rate).toFixed(1)}%`;
+}
+
 /**
  * B minus A in percentage points, taken from the rounded values toPct() shows,
  * so the three numbers on screen always add up. From the raw rates, 19/30 vs

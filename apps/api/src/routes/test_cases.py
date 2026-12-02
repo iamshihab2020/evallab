@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_db
 from src.deps import verify_api_key
-from src.models import TestCase, TestSet
+from src.models import CaseResult, TestCase, TestSet
 from src.schemas import (
     CSVUploadResult,
     CSVUploadRowError,
@@ -143,5 +143,18 @@ async def delete_case(case_id: UUID, db: AsyncSession = Depends(get_db)) -> None
     case = await db.get(TestCase, case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="Test case not found")
+    # Case results reference the case (no ON DELETE): refuse with a clear 409
+    # instead of letting the foreign key turn it into a 500.
+    result_count = await db.scalar(
+        select(func.count(CaseResult.id)).where(CaseResult.test_case_id == case_id),
+    )
+    if result_count:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"This case has results in {result_count} run(s). "
+                "Delete those runs first; they reference it."
+            ),
+        )
     await db.delete(case)
     await db.commit()

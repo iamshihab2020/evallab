@@ -55,6 +55,14 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
                 return
 
             cases = list(test_set.cases)
+            if not cases:
+                # POST /runs refuses empty test sets; this guards a set emptied
+                # between the request and the background task starting.
+                run.status = "failed"
+                run.error = "The test set has no cases."
+                run.completed_at = datetime.now(UTC)
+                await db.commit()
+                return
             run.status = "running"
             run.total_cases = len(cases)
             await db.commit()
@@ -69,6 +77,9 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
             case_payloads = [(c.id, c.input, c.expected_behavior) for c in cases]
 
         semaphore = asyncio.Semaphore(MAX_CONCURRENT_CASES)
+        # Per-case error messages, kept locally so the final status can tell a
+        # run with some failed cases from one where nothing was measured.
+        case_errors: list[str] = []
 
         async def run_one_case(case_id: UUID, case_input: str, expected: str) -> None:
             async with semaphore:
@@ -135,6 +146,9 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
                     result_kwargs["error"] = err_str
                     logger.warning("case %s agent errored: %s", case_id, err_str)
 
+                if errored:
+                    case_errors.append(str(result_kwargs["error"]))
+
                 async with db_factory() as db:
                     db.add(CaseResult(**result_kwargs))
                     stmt = (
@@ -152,13 +166,24 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
             *(run_one_case(cid, text, exp) for cid, text, exp in case_payloads),
         )
 
+        # A run where every case errored measured nothing (typically a provider
+        # outage or an exhausted quota). Calling it "completed" would show a 0%
+        # pass rate that looks like a real, terrible result.
+        all_errored = len(case_errors) == len(case_payloads)
         async with db_factory() as db:
             run = await db.get(Run, run_id)
             if run is not None:
-                run.status = "completed"
+                if all_errored:
+                    run.status = "failed"
+                    run.error = (
+                        f"All {len(case_payloads)} cases errored, so nothing was scored. "
+                        f"First error: {case_errors[0]}"
+                    )
+                else:
+                    run.status = "completed"
                 run.completed_at = datetime.now(UTC)
                 await db.commit()
-        logger.info("run %s completed", run_id)
+        logger.info("run %s %s", run_id, "failed" if all_errored else "completed")
 
     except Exception as e:
         logger.exception("execute_run %s outer failure", run_id)

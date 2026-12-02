@@ -33,7 +33,7 @@ import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
 import { downloadFile } from "@/lib/download";
 import { useHydrated } from "@/lib/use-hydrated";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatPct, toPct } from "@/lib/format";
 import type {
   CaseResult,
   FailureCluster,
@@ -261,10 +261,9 @@ function Glossary() {
           <p className="eyebrow">What am I looking at</p>
           <p className="text-sm text-muted-foreground leading-relaxed">
             <span className="text-foreground">Pass rate</span> = % of scored
-            cases ≥ 4. The
-            <span className="text-foreground"> judge</span> is a second LLM call
-            that scores the agent&apos;s response 1–5 against the case&apos;s
-            expected behavior, at temperature 0 for determinism.
+            cases ≥ 4. The <span className="text-foreground">judge </span>is a
+            second LLM call that scores the agent&apos;s response 1–5 against
+            the case&apos;s expected behavior, at temperature 0 for determinism.
             <span className="text-foreground"> Errored</span> cases (network
             blips, malformed JSON) are excluded from stats but reported
             separately below.
@@ -463,16 +462,25 @@ function CompletedView({ data }: { data: RunDetail }) {
       <section className="rounded-lg border border-border bg-card p-6 sm:p-8 fade-up">
         <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-8">
           <div className="space-y-3">
-            <p className="eyebrow">Pass rate</p>
+            <div className="flex items-center gap-2">
+              <p className="eyebrow">Pass rate</p>
+              {s.errored_cases > 0 && (
+                <Badge variant="destructive">
+                  Partial · {s.successful_cases}/{s.total_cases} scored
+                </Badge>
+              )}
+            </div>
             <p className="text-7xl sm:text-8xl font-light tracking-tight tabular-nums leading-none">
               <CountUp
-                value={s.pass_rate * 100}
-                format={(n) => `${n.toFixed(0)}%`}
+                value={toPct(s.pass_rate)}
+                format={(n) => `${n.toFixed(1)}%`}
               />
             </p>
             <p className="text-sm text-muted-foreground max-w-md">
-              {s.successful_cases} of {s.total_cases} cases scored ≥ 4 by the
-              judge.
+              {s.passed_cases} of {s.successful_cases} scored cases passed
+              (judge score ≥ 4).
+              {s.errored_cases > 0 &&
+                ` ${s.errored_cases} ${s.errored_cases === 1 ? "case" : "cases"} errored and ${s.errored_cases === 1 ? "is" : "are"} left out of the rate.`}
             </p>
           </div>
           <div
@@ -574,7 +582,7 @@ function CompletedView({ data }: { data: RunDetail }) {
                       {c.count}
                     </TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
-                      {(c.pass_rate * 100).toFixed(0)}%
+                      {formatPct(c.pass_rate)}
                     </TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
                       {c.avg_score.toFixed(2)}

@@ -10,7 +10,7 @@ import {
 import { StepRail } from "@/components/step-rail";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatPct } from "@/lib/format";
 import type { RunListItem } from "@/lib/types";
 
 export default function Home() {
@@ -79,9 +79,7 @@ export default function Home() {
                     {r.agent_name}
                   </span>
                   <span className="w-24 text-right font-mono tabular-nums text-muted-foreground">
-                    {r.pass_rate !== null
-                      ? `${(r.pass_rate * 100).toFixed(0)}%`
-                      : "—"}
+                    {r.pass_rate !== null ? formatPct(r.pass_rate) : "—"}
                   </span>
                   <span className="w-24 flex justify-end">
                     <Badge

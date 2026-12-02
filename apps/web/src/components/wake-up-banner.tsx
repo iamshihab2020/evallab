@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 
 type State = "pending" | "ok" | "slow" | "failed";
@@ -12,6 +13,8 @@ const FAILED_AFTER_MS = 90_000;
 
 export function WakeUpBanner() {
   const [state, setState] = useState<State>("pending");
+  // Bumped by "Try again" to re-run the health check.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -38,35 +41,52 @@ export function WakeUpBanner() {
 
     return () => {
       cancelled = true;
-      if (slowTimer) clearTimeout(slowTimer);
-      if (failTimer) clearTimeout(failTimer);
+      clearTimeout(slowTimer);
+      clearTimeout(failTimer);
     };
-  }, []);
+  }, [attempt]);
 
   if (state === "pending" || state === "ok") return null;
 
   const isFail = state === "failed";
+  // In normal flow above the sticky nav, so it pushes the page down instead of
+  // covering the logo and links.
   return (
     <div
-      className={`fixed inset-x-0 top-0 z-50 border-b ${
+      role="status"
+      aria-live="polite"
+      className={`border-b ${
         isFail
           ? "border-destructive/40 bg-destructive/[0.08] text-destructive"
           : "border-border bg-secondary text-foreground"
       }`}
     >
-      <div className="container mx-auto flex items-center gap-3 px-6 py-2 text-xs">
+      <div className="container mx-auto flex min-h-9 items-center gap-3 px-6 sm:px-10 lg:px-16 py-1.5 text-xs">
         {state === "slow" ? (
           <p className="flex items-center gap-2">
             <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
             <span className="text-muted-foreground">
-              Waking the API… Render free tier wakes from idle in 30–60s.
+              Waking the API. The free hosting tier sleeps when idle and takes
+              30–60 s to start.
             </span>
           </p>
         ) : (
-          <p>
-            Backend isn&apos;t responding. Free tier daily quota may be
-            exhausted.
-          </p>
+          <>
+            <p>
+              The API isn&apos;t responding yet. It may still be starting up.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-auto h-7"
+              onClick={() => {
+                setState("pending");
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </>
         )}
       </div>
     </div>

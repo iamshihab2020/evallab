@@ -234,7 +234,7 @@ function ScoreSide({
       <p
         className={`mt-1 text-7xl sm:text-[5.5rem] font-light tracking-tight tabular-nums leading-none ${numColor}`}
       >
-        {pct}
+        {pct.toFixed(1)}
         <span className={`text-2xl sm:text-3xl align-top ml-0.5 ${pctColor}`}>
           %
         </span>
@@ -261,7 +261,7 @@ function DeltaBlock({ pct }: { pct: number }) {
         </span>
         <span className="font-mono text-sm tabular-nums">
           {isPositive ? "+" : ""}
-          {pct} pts
+          {pct.toFixed(1)} pts
         </span>
       </div>
       <span aria-hidden className="hidden lg:block h-8 w-px bg-border" />

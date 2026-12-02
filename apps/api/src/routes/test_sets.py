@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from src.db import get_db
 from src.deps import verify_api_key
-from src.models import TestCase, TestSet
+from src.models import Run, TestCase, TestSet
 from src.schemas import TestCaseRead, TestSetCreate, TestSetDetail, TestSetRead, TestSetUpdate
 
 router = APIRouter(
@@ -104,5 +104,16 @@ async def delete_test_set(test_set_id: UUID, db: AsyncSession = Depends(get_db))
     ts = await db.get(TestSet, test_set_id)
     if ts is None:
         raise HTTPException(status_code=404, detail="Test set not found")
+    # Runs reference the test set (no ON DELETE), so deleting it would fail at
+    # the database with an opaque 500. Refuse cleanly, the same way agents do.
+    run_count = await db.scalar(select(func.count(Run.id)).where(Run.test_set_id == test_set_id))
+    if run_count:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"This test set has {run_count} run(s). Delete those runs first; "
+                "they depend on its cases."
+            ),
+        )
     await db.delete(ts)
     await db.commit()

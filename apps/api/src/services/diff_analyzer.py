@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
-from src.models import Agent, CaseResult
+from src.models import CaseResult
 from src.schemas import CompareInsightContent
 
 from .llm import call_llm_json, domain_context_block
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class PromptSnapshot:
+    """One side of a comparison: a display name and the system prompt that ran."""
+
+    name: str
+    system_prompt: str
+
 
 DIFF_SYSTEM_TEMPLATE = """You are an expert at analyzing prompt-engineering changes.
 
@@ -63,8 +73,8 @@ def _format_cases(label: str, cases: list[tuple[CaseResult, CaseResult]]) -> str
 async def explain_diff(
     *,
     model: str,
-    agent_a: Agent,
-    agent_b: Agent,
+    prompt_a: PromptSnapshot,
+    prompt_b: PromptSnapshot,
     pass_rate_a: float,
     pass_rate_b: float,
     avg_score_a: float,
@@ -75,11 +85,11 @@ async def explain_diff(
 ) -> CompareInsightContent:
     """Generate an LLM explanation of why scores diverged. Caches at the route layer."""
     user = (
-        f"PROMPT A ({agent_a.name}):\n{agent_a.system_prompt}\n\n"
-        f"PROMPT B ({agent_b.name}):\n{agent_b.system_prompt}\n\n"
+        f"PROMPT A ({prompt_a.name}):\n{prompt_a.system_prompt}\n\n"
+        f"PROMPT B ({prompt_b.name}):\n{prompt_b.system_prompt}\n\n"
         f"AGGREGATE STATS:\n"
-        f"  A: pass_rate={pass_rate_a:.0%} avg_score={avg_score_a:.2f}\n"
-        f"  B: pass_rate={pass_rate_b:.0%} avg_score={avg_score_b:.2f}\n\n"
+        f"  A: pass_rate={pass_rate_a:.1%} avg_score={avg_score_a:.2f}\n"
+        f"  B: pass_rate={pass_rate_b:.1%} avg_score={avg_score_b:.2f}\n\n"
         f"{_format_cases('IMPROVED CASES (B > A)', improved_pairs)}\n\n"
         f"{_format_cases('REGRESSED CASES (B < A)', regressed_pairs)}"
     )

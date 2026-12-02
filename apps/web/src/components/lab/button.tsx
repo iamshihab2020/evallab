@@ -37,7 +37,7 @@ const labButton = cva(
         "icon-lg": "h-10 w-10 p-0",
       },
     },
-    defaultVariants: { variant: "outline", size: "md" },
+    defaultVariants: { variant: "primary", size: "md" },
   },
 );
 

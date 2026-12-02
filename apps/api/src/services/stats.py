@@ -42,6 +42,7 @@ def compute_stats(
             total_cases=len(results),
             successful_cases=0,
             errored_cases=len(errored),
+            passed_cases=0,
             pass_rate=0.0,
             avg_score=0.0,
             score_distribution=distribution,
@@ -55,7 +56,8 @@ def compute_stats(
         )
 
     n = len(successful)
-    pass_rate = sum(1 for r in successful if (r.judge_score or 0) >= 4) / n
+    passed = sum(1 for r in successful if (r.judge_score or 0) >= 4)
+    pass_rate = passed / n
     avg_score = sum(r.judge_score or 0 for r in successful) / n
     for i in range(1, 6):
         distribution[i] = sum(1 for r in successful if r.judge_score == i)
@@ -115,6 +117,7 @@ def compute_stats(
         total_cases=len(results),
         successful_cases=n,
         errored_cases=len(errored),
+        passed_cases=passed,
         pass_rate=pass_rate,
         avg_score=avg_score,
         score_distribution=distribution,

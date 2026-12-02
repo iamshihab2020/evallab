@@ -75,7 +75,10 @@ export default function NewRunPage() {
         ? `~${estimatedMinutes}m ${estimatedRem}s`
         : `~${estimatedSeconds}s`;
 
-  const canSubmit = !!testSetId && !!agentId && !mutation.isPending;
+  // The API refuses an empty test set too; blocking it here says why up front.
+  const emptyTestSet = !!selectedTestSet && caseCount === 0;
+  const canSubmit =
+    !!testSetId && !!agentId && !emptyTestSet && !mutation.isPending;
 
   return (
     <div>
@@ -216,6 +219,18 @@ export default function NewRunPage() {
             </div>
           </div>
 
+          {emptyTestSet && (
+            <p className="text-sm text-destructive">
+              This test set has no cases yet.{" "}
+              <Link
+                href={`/test-sets/${testSetId}`}
+                className="underline underline-offset-4"
+              >
+                Add some
+              </Link>{" "}
+              before starting a run.
+            </p>
+          )}
           <div className="flex items-center gap-2">
             <Button
               variant="primary"

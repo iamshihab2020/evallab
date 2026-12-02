@@ -3,7 +3,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Loader2, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
@@ -31,8 +32,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api, ApiError } from "@/lib/api";
-import { pctDelta, toPct } from "@/lib/format";
+import { api } from "@/lib/api";
+import { formatPct, pctDelta } from "@/lib/format";
 import type {
   CaseResult,
   CompareInsight,
@@ -43,6 +44,23 @@ import type {
 type SortDir = "improved" | "regressed" | "none";
 
 export default function ComparePage() {
+  return (
+    <div>
+      <PageHeader
+        title="Compare runs"
+        blurb="Pick two completed runs against the same test set. See what improved, regressed, and stayed the same."
+      />
+      {/* useSearchParams needs a Suspense boundary on a prerendered route. */}
+      <Suspense fallback={null}>
+        <ComparePicker />
+      </Suspense>
+    </div>
+  );
+}
+
+function ComparePicker() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const runsQuery = useQuery({
     queryKey: ["runs"],
     queryFn: () => api<RunListItem[]>("/api/v1/runs"),
@@ -53,8 +71,20 @@ export default function ComparePage() {
     [runsQuery.data],
   );
 
-  const [aId, setAId] = useState<string | undefined>();
-  const [bId, setBId] = useState<string | undefined>();
+  // Seeded from ?a=&b= so "Open in Compare" links and shared URLs land on the
+  // pair, and kept in the URL so a comparison can be linked to.
+  const [aId, setAId] = useState(() => searchParams.get("a") ?? undefined);
+  const [bId, setBId] = useState(() => searchParams.get("b") ?? undefined);
+
+  function choose(nextA: string | undefined, nextB: string | undefined) {
+    setAId(nextA);
+    setBId(nextB);
+    const qs = new URLSearchParams();
+    if (nextA) qs.set("a", nextA);
+    if (nextB) qs.set("b", nextB);
+    const query = qs.toString();
+    router.replace(query ? `/compare?${query}` : "/compare", { scroll: false });
+  }
 
   const a = completed.find((r) => r.id === aId);
   const bOptions = a
@@ -72,11 +102,6 @@ export default function ComparePage() {
 
   return (
     <div>
-      <PageHeader
-        title="Compare runs"
-        blurb="Pick two completed runs against the same test set. See what improved, regressed, and stayed the same."
-      />
-
       <div className="space-y-8">
         <div className="rounded-lg border border-border bg-card p-6 fade-up">
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-4 items-end">
@@ -84,10 +109,7 @@ export default function ComparePage() {
               <Label>Run A (baseline)</Label>
               <Select
                 value={aId}
-                onValueChange={(v) => {
-                  setAId(v);
-                  setBId(undefined);
-                }}
+                onValueChange={(v) => choose(v, undefined)}
                 disabled={completed.length === 0}
               >
                 <SelectTrigger className="w-full">
@@ -113,7 +135,11 @@ export default function ComparePage() {
             </div>
             <div className="space-y-2">
               <Label>Run B (variant)</Label>
-              <Select value={bId} onValueChange={setBId} disabled={!aId}>
+              <Select
+                value={bId}
+                onValueChange={(v) => choose(aId, v)}
+                disabled={!aId}
+              >
                 <SelectTrigger className="w-full">
                   <SelectValue
                     placeholder={aId ? "Pick run B" : "Pick run A first"}
@@ -136,9 +162,7 @@ export default function ComparePage() {
 
         {compareQuery.error && (
           <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-            {compareQuery.error instanceof ApiError && compareQuery.error.body
-              ? compareQuery.error.body
-              : compareQuery.error.message}
+            {compareQuery.error.message}
           </p>
         )}
 
@@ -259,12 +283,14 @@ function CompareView({ data }: { data: RunCompare }) {
         <p className="eyebrow">Pass-rate delta</p>
         <p className="mt-3 text-3xl sm:text-4xl font-light tracking-tight tabular-nums">
           <span className="text-muted-foreground text-base mr-2">A</span>
-          {toPct(pa)}%<span className="mx-3 text-muted-foreground/40">·</span>
+          {formatPct(pa)}
+          <span className="mx-3 text-muted-foreground/40">·</span>
           <span className="text-muted-foreground text-base mr-2">B</span>
-          {toPct(pb)}%<span className="mx-3 text-muted-foreground/40">·</span>
+          {formatPct(pb)}
+          <span className="mx-3 text-muted-foreground/40">·</span>
           <span className={deltaColor}>
             Δ {delta > 0 ? "+" : ""}
-            {delta}
+            {delta.toFixed(1)}
             <span className="text-muted-foreground text-base ml-1.5">pts</span>
           </span>
         </p>
@@ -367,7 +393,7 @@ function CompareView({ data }: { data: RunCompare }) {
       </div>
 
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
-        <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-4xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Case comparison</DialogTitle>
           </DialogHeader>
@@ -497,7 +523,7 @@ function RunStatsCard({
       {s && (
         <>
           <div className="text-2xl font-semibold tabular-nums">
-            {toPct(s.pass_rate)}%
+            {formatPct(s.pass_rate)}
           </div>
           <div className="text-sm text-muted-foreground">
             avg {s.avg_score.toFixed(2)} · {s.successful_cases}/{s.total_cases}{" "}

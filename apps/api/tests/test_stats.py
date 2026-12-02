@@ -75,6 +75,7 @@ def test_compute_stats_basic() -> None:
     assert s.total_cases == 5
     assert s.successful_cases == 4
     assert s.errored_cases == 1
+    assert s.passed_cases == 2
     assert s.pass_rate == 0.5  # 2 of 4 ≥ 4
     assert s.avg_score == 3.5  # (5+5+3+1)/4
     assert s.score_distribution == {1: 1, 2: 0, 3: 1, 4: 0, 5: 2}
@@ -91,6 +92,7 @@ def test_compute_stats_no_successful() -> None:
     assert s.total_cases == 1
     assert s.successful_cases == 0
     assert s.errored_cases == 1
+    assert s.passed_cases == 0
     assert s.pass_rate == 0.0
     assert s.avg_score == 0.0
     assert s.score_distribution == {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}

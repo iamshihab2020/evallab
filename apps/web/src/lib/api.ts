@@ -31,11 +31,7 @@ export async function api<T = unknown>(
   const res = await fetch(url, { ...init, headers });
   if (!res.ok) {
     const body = await res.text();
-    throw new ApiError(
-      res.status,
-      body,
-      `${res.status} ${res.statusText}: ${body}`,
-    );
+    throw new ApiError(res.status, body, errorMessage(res, body));
   }
 
   const contentType = res.headers.get("Content-Type") ?? "";
@@ -43,6 +39,17 @@ export async function api<T = unknown>(
     return (await res.json()) as T;
   }
   return (await res.text()) as unknown as T;
+}
+
+/** FastAPI errors are {"detail": "..."}: show that sentence, not raw JSON. */
+function errorMessage(res: Response, body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown };
+    if (typeof parsed.detail === "string") return parsed.detail;
+  } catch {
+    // Not JSON; fall through to the raw text.
+  }
+  return `${res.status} ${res.statusText}${body ? `: ${body}` : ""}`;
 }
 
 export function apiUrl(path: string): string {

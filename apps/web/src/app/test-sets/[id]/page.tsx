@@ -31,7 +31,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type {
   CSVUploadResult,
@@ -416,8 +416,8 @@ function DeleteTestSetDialog({
         <DialogHeader>
           <DialogTitle>Delete test set?</DialogTitle>
           <DialogDescription>
-            This permanently removes the test set and all its cases. Existing
-            runs that reference this test set will keep their snapshotted data.
+            This permanently removes the test set and all its cases. A test set
+            that has runs can&apos;t be deleted until those runs are deleted.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -482,7 +482,7 @@ function AddCaseDialog({ testSetId }: { testSetId: string }) {
       <DialogTrigger asChild>
         <Button variant="outline">+ Add case</Button>
       </DialogTrigger>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Add case</DialogTitle>
         </DialogHeader>
@@ -591,7 +591,7 @@ function EditCaseDialog({
           Edit
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Edit case</DialogTitle>
         </DialogHeader>
@@ -676,7 +676,8 @@ function DeleteCaseButton({
         <DialogHeader>
           <DialogTitle>Delete case?</DialogTitle>
           <DialogDescription>
-            This removes case #{testCase.position} from the test set.
+            This removes case #{testCase.position} from the test set. A case
+            that already has run results can&apos;t be deleted.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -724,10 +725,7 @@ function UploadCsvDialog({ testSetId }: { testSetId: string }) {
         setFile(null);
       }
     },
-    onError: (e) => {
-      const msg = e instanceof ApiError ? `${e.status}: ${e.body}` : e.message;
-      toast.error(msg);
-    },
+    onError: (e) => toast.error(e.message),
   });
 
   return (

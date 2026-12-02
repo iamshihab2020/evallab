@@ -207,6 +207,8 @@ export type RunStats = {
   total_cases: number;
   successful_cases: number;
   errored_cases: number;
+  /** Scored cases with judge_score >= 4; pass_rate = passed_cases / successful_cases. */
+  passed_cases: number;
   pass_rate: number;
   avg_score: number;
   score_distribution: Record<string, number>;

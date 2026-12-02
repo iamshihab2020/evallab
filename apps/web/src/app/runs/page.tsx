@@ -11,7 +11,7 @@ import { StatStrip } from "@/components/stat-strip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatPct } from "@/lib/format";
 import type { RunListItem } from "@/lib/types";
 
 function statusVariant(status: string): "pass" | "destructive" | "pending" {
@@ -71,8 +71,7 @@ export default function RunsPage() {
               { label: "completed", value: completed.length },
               {
                 label: "avg pass",
-                value:
-                  avgPass !== null ? `${(avgPass * 100).toFixed(0)}%` : "—",
+                value: avgPass !== null ? formatPct(avgPass) : "—",
               },
             ]}
           />
@@ -117,8 +116,8 @@ export default function RunsPage() {
                             style={{ width: `${r.pass_rate * 100}%` }}
                           />
                         </div>
-                        <span className="font-mono text-sm tabular-nums w-10 text-right">
-                          {(r.pass_rate * 100).toFixed(0)}%
+                        <span className="font-mono text-sm tabular-nums w-12 text-right">
+                          {formatPct(r.pass_rate)}
                         </span>
                       </>
                     ) : (

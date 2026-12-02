@@ -257,3 +257,44 @@ async def test_runner_caps_concurrency_at_max_concurrent_cases() -> None:
     )
     assert run.status == "completed"
     assert len(sess.added_case_results) == n_cases
+
+
+@pytest.mark.asyncio
+async def test_runner_marks_run_failed_when_every_case_errors() -> None:
+    """A provider outage must not look like a real 0% result."""
+    run = _FakeRun(uuid4())
+    ts = _FakeTestSet(n=3)
+    sess = _FakeSession(run, ts)
+
+    async def failing_call_llm(**_: Any) -> tuple[str, int, dict[str, int]]:
+        raise RuntimeError("quota exhausted")
+
+    with patch("src.services.runner.call_llm", failing_call_llm):
+        await runner_mod.execute_run(run.id, _factory_for(sess))
+
+    assert run.status == "failed"
+    assert run.completed_at is not None
+    assert run.error is not None
+    assert "All 3 cases errored" in run.error
+    assert "quota exhausted" in run.error
+    # Every case is still recorded, so the errors stay inspectable.
+    assert len(sess.added_case_results) == 3
+
+
+@pytest.mark.asyncio
+async def test_runner_fails_empty_test_set_without_calling_the_llm() -> None:
+    run = _FakeRun(uuid4())
+    sess = _FakeSession(run, _FakeTestSet(n=0))
+    calls = 0
+
+    async def counting_call_llm(**_: Any) -> tuple[str, int, dict[str, int]]:
+        nonlocal calls
+        calls += 1
+        return "ok", 10, {"prompt_tokens": 1, "completion_tokens": 1}
+
+    with patch("src.services.runner.call_llm", counting_call_llm):
+        await runner_mod.execute_run(run.id, _factory_for(sess))
+
+    assert run.status == "failed"
+    assert run.error == "The test set has no cases."
+    assert calls == 0

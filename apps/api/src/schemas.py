@@ -255,6 +255,9 @@ class RunStats(BaseModel):
     total_cases: int
     successful_cases: int
     errored_cases: int
+    # Scored cases with judge_score >= 4. pass_rate = passed_cases / successful_cases,
+    # so errored cases are excluded from both sides of the fraction.
+    passed_cases: int = 0
     pass_rate: float
     avg_score: float
     score_distribution: dict[int, int]

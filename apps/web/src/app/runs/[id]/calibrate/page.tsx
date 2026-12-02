@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
+import { formatPct } from "@/lib/format";
 import type {
   CaseResult,
   HumanScore,
@@ -173,7 +174,7 @@ function CalibrationSummary({ data }: { data: RunCalibration }) {
         <div>
           <p className="eyebrow">% agreement</p>
           <p className="text-3xl font-light tabular-nums">
-            {(data.percent_agreement * 100).toFixed(0)}%
+            {formatPct(data.percent_agreement)}
           </p>
         </div>
         <div>
