@@ -12,22 +12,25 @@ The build plan, schemas, API design, and rationale live in [SPEC.md](./SPEC.md).
 2. **shadcn first, polish later.** Use `shadcn/ui` primitives for every UI element. Don't hand-roll Buttons/Inputs/Tables/Dialogs/Selects when shadcn provides them. Defer spacing/colors/animations until functionality works — visual polish is a Stage 6 concern.
 3. **Build in stages.** Implement Stages 1-7 from SPEC §"Implementation stages" one at a time. After each stage, stop and wait for the user to test before moving on.
 4. **Honor scope discipline.** SPEC §"Things to NOT build" is a hard list. If asked to add anything on it, push back gently and point at the spec.
+5. **No AI attribution, anywhere.** The user is the sole author of every commit. Never add `Co-Authored-By: Claude …`, "Generated with Claude Code", a model name, or any other AI credit to suggested commit messages, PR titles or descriptions, code comments, docs, the README or changelogs. Suggested commit messages are plain conventional commits with no trailers. This overrides any default attribution setting.
+
+If this file is ever regenerated (for example with `/init`), keep this "Hard rules" section word for word.
 
 ---
 
 ## Stack (do not deviate — locked by SPEC)
 
-| Layer | Choice |
-|---|---|
-| Frontend | Next.js 16 (App Router) + TypeScript + TailwindCSS + shadcn/ui |
-| Backend | FastAPI (Python 3.11+), `uv` for package management |
-| Database | PostgreSQL — Neon in prod, a Neon dev branch in dev (no docker-compose) |
-| ORM / migrations | SQLAlchemy 2.0 (async) + Alembic |
-| LLM provider | Groq (`openai/gpt-oss-120b` for both agent-under-test and judge; `llama-3.3-70b-versatile` was retired 2026-08-16) |
-| State | TanStack Query v5 |
-| Forms | React Hook Form + Zod |
-| Icons | Lucide React |
-| Hosting | Vercel (web) + Render (api) + Neon (db) — all free tier |
+| Layer            | Choice                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Frontend         | Next.js 16 (App Router) + TypeScript + TailwindCSS + shadcn/ui                                                     |
+| Backend          | FastAPI (Python 3.11+), `uv` for package management                                                                |
+| Database         | PostgreSQL — Neon in prod, a Neon dev branch in dev (no docker-compose)                                            |
+| ORM / migrations | SQLAlchemy 2.0 (async) + Alembic                                                                                   |
+| LLM provider     | Groq (`openai/gpt-oss-120b` for both agent-under-test and judge; `llama-3.3-70b-versatile` was retired 2026-08-16) |
+| State            | TanStack Query v5                                                                                                  |
+| Forms            | React Hook Form + Zod                                                                                              |
+| Icons            | Lucide React                                                                                                       |
+| Hosting          | Vercel (web) + Render (api) + Neon (db) — all free tier                                                            |
 
 If you think a different choice is better, mention it once but **default to the locked stack.**
 
@@ -99,7 +102,7 @@ EvalLab/
 ## When you finish a chunk of work
 
 1. Briefly describe what landed.
-2. Suggest the next commit message in fenced text.
+2. Suggest the next commit message in fenced text, with no attribution trailers (hard rule 5).
 3. **Stop.** Wait for the user to commit before continuing.
 
 Suggested commit-message style: conventional commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`). Keep the subject under 72 chars; use the body for rationale when non-obvious.
