@@ -18,12 +18,22 @@ const links = [
 
 export function Nav() {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
 
-  // Close drawer on route change
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+  // Remember which route the drawer was opened on. Navigating away changes
+  // `pathname`, so the drawer closes by derivation — no route-change effect.
+  const [openedOn, setOpenedOn] = useState<string | null>(null);
+
+  // Clear the stale route during render, or coming back to it later would
+  // spring the drawer open again.
+  if (openedOn !== null && openedOn !== pathname) {
+    setOpenedOn(null);
+  }
+
+  const open = openedOn === pathname;
+
+  function setOpen(next: boolean) {
+    setOpenedOn(next ? pathname : null);
+  }
 
   // Lock body scroll when drawer is open
   useEffect(() => {

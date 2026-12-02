@@ -32,7 +32,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import type {
   CaseResult,
   CompareInsight,
@@ -160,12 +159,12 @@ function CompareEmptyState({ completedCount }: { completedCount: number }) {
         agents to see a comparison here.
       </p>
       <div className="pt-2">
-        <a
+        <Link
           href="/runs/new"
           className="inline-flex h-9 items-center px-3.5 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
         >
           Start a run →
-        </a>
+        </Link>
       </div>
     </div>
   );

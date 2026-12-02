@@ -15,16 +15,14 @@ export function WakeUpBanner() {
 
   useEffect(() => {
     let cancelled = false;
-    let slowTimer: ReturnType<typeof setTimeout> | undefined;
-    let failTimer: ReturnType<typeof setTimeout> | undefined;
 
-    slowTimer = setTimeout(() => {
+    const slowTimer = setTimeout(() => {
       if (!cancelled) {
         setState((prev) => (prev === "pending" ? "slow" : prev));
       }
     }, SHOW_BANNER_AFTER_MS);
 
-    failTimer = setTimeout(() => {
+    const failTimer = setTimeout(() => {
       if (!cancelled) {
         setState((prev) => (prev === "ok" ? prev : "failed"));
       }

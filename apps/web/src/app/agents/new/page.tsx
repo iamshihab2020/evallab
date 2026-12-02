@@ -66,7 +66,7 @@ export default function NewAgentPage() {
             <ul className="text-sm text-muted-foreground space-y-2.5 leading-relaxed">
               <li>
                 <span className="text-foreground">Be specific in the prompt.</span>{" "}
-                Reference the domain (e.g. "e-commerce SMS support") and the
+                Reference the domain (e.g. &quot;e-commerce SMS support&quot;) and the
                 tone you want.
               </li>
               <li>

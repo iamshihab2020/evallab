@@ -40,6 +40,9 @@ ignore = ["B008"]
 "src/services/judge.py" = ["E501"]
 "src/services/clustering.py" = ["E501"]
 "src/services/diff_analyzer.py" = ["E501"]
+# Migrations embed raw SQL that doesn't reflow cleanly, and an applied migration is a
+# historical record — rewriting its body is riskier than tolerating a long line.
+"alembic/versions/*.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"

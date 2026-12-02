@@ -3,8 +3,19 @@
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { useHydrated } from "@/lib/use-hydrated";
+
 const KEY = "evallab.theme";
 type Theme = "dark" | "light";
+
+function readStoredTheme(): Theme {
+  try {
+    return (localStorage.getItem(KEY) as Theme | null) ?? "dark";
+  } catch {
+    // No `window` during SSR, or storage blocked.
+    return "dark";
+  }
+}
 
 function applyTheme(theme: Theme) {
   const html = document.documentElement;
@@ -13,16 +24,14 @@ function applyTheme(theme: Theme) {
 }
 
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>("dark");
-  const [mounted, setMounted] = useState(false);
+  const mounted = useHydrated();
+  const [theme, setTheme] = useState<Theme>(readStoredTheme);
 
+  // `mounted` is false for the hydration render, so the knob renders in its
+  // server position either way and the stored theme only moves it afterwards.
   useEffect(() => {
-    const stored = localStorage.getItem(KEY) as Theme | null;
-    const initial: Theme = stored ?? "dark";
-    setTheme(initial);
-    applyTheme(initial);
-    setMounted(true);
-  }, []);
+    applyTheme(theme);
+  }, [theme]);
 
   function toggle() {
     const next: Theme = theme === "dark" ? "light" : "dark";

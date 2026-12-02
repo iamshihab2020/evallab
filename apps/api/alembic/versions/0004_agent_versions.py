@@ -8,8 +8,9 @@ Create Date: 2026-05-01
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects.postgresql import UUID
+
+from alembic import op
 
 revision: str = "0004_agent_versions"
 down_revision: str | None = "0003_human_scores"

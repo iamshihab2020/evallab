@@ -66,11 +66,11 @@ async def create_agent(body: AgentCreate, db: AsyncSession = Depends(get_db)) ->
     await db.flush()  # so agent.id is available for the version row
     db.add(_make_version(agent, version=1))
     await db.commit()
-    agent = await db.scalar(
+    loaded = await db.scalar(
         select(Agent).options(selectinload(Agent.versions)).where(Agent.id == agent.id),
     )
-    assert agent is not None
-    return _agent_to_read(agent)
+    assert loaded is not None
+    return _agent_to_read(loaded)
 
 
 @router.get("/{agent_id}", response_model=AgentRead)

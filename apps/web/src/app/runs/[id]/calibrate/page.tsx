@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -261,10 +261,20 @@ function ScoreRow({
   );
 
   // Reconcile local state when the server-side prop changes (e.g. on refetch).
-  useEffect(() => {
+  // Adjusting during render is React's documented alternative to a sync effect:
+  // it re-renders before commit instead of causing a second visible pass.
+  const [syncedTo, setSyncedTo] = useState({
+    score: existing?.score ?? null,
+    note: existing?.note ?? "",
+  });
+  if (
+    syncedTo.score !== (existing?.score ?? null) ||
+    syncedTo.note !== (existing?.note ?? "")
+  ) {
+    setSyncedTo({ score: existing?.score ?? null, note: existing?.note ?? "" });
     setLocalScore(existing?.score ?? null);
     setNote(existing?.note ?? "");
-  }, [existing?.score, existing?.note]);
+  }
 
   const human = localScore;
 

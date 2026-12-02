@@ -247,7 +247,7 @@ export default function NewRunPage() {
 
           <p className="text-xs text-muted-foreground leading-relaxed px-1">
             Each case = 1 agent call + 1 judge call. Throttled to 28 RPM to
-            stay under Groq's free-tier ceiling.
+            stay under Groq&apos;s free-tier ceiling.
           </p>
         </aside>
       </div>

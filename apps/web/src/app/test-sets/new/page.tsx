@@ -125,7 +125,7 @@ export default function NewTestSetPage() {
           style={{ animationDelay: "120ms" }}
         >
           <div className="rounded-lg border border-border bg-card p-5 space-y-3">
-            <p className="eyebrow">What's next</p>
+            <p className="eyebrow">What&apos;s next</p>
             <ol className="text-sm text-muted-foreground space-y-2.5 leading-relaxed list-decimal list-inside">
               <li>Create the test set.</li>
               <li>

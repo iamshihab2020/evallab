@@ -19,7 +19,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Progress } from "@/components/ui/progress";
 import {
   Table,
   TableBody,
@@ -33,12 +32,22 @@ import { motion } from "motion/react";
 import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
 import { downloadFile } from "@/lib/download";
+import { useHydrated } from "@/lib/use-hydrated";
 import { formatDateTime } from "@/lib/format";
 import type { CaseResult, FailureCluster, RunDetail } from "@/lib/types";
 
 import { toast } from "sonner";
 
 const GLOSSARY_KEY = "evallab.runs.glossary.dismissed";
+
+function readGlossaryDismissed(): boolean {
+  try {
+    return localStorage.getItem(GLOSSARY_KEY) === "true";
+  } catch {
+    // No `window` during SSR, or storage blocked.
+    return false;
+  }
+}
 
 const detailKey = (id: string) => ["runs", id];
 
@@ -182,13 +191,12 @@ function MetaItem({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 function Glossary() {
-  const [open, setOpen] = useState<boolean>(true);
+  const hydrated = useHydrated();
+  const [open, setOpen] = useState<boolean>(() => !readGlossaryDismissed());
 
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(GLOSSARY_KEY) === "true") setOpen(false);
-    } catch {}
-  }, []);
+  // The server can't read localStorage, so it renders the panel expanded.
+  // Match that during hydration, then let the stored preference take over.
+  const expanded = hydrated ? open : true;
 
   function dismiss() {
     setOpen(false);
@@ -197,7 +205,7 @@ function Glossary() {
     } catch {}
   }
 
-  if (!open) {
+  if (!expanded) {
     return (
       <button
         onClick={() => setOpen(true)}
@@ -215,8 +223,8 @@ function Glossary() {
           <p className="eyebrow">What am I looking at</p>
           <p className="text-sm text-muted-foreground leading-relaxed">
             <span className="text-foreground">Pass rate</span> = % of scored cases ≥ 4. The
-            <span className="text-foreground"> judge</span> is a second LLM call that scores the agent's
-            response 1–5 against the case's expected behavior, at temperature 0 for determinism.
+            <span className="text-foreground"> judge</span> is a second LLM call that scores the agent&apos;s
+            response 1–5 against the case&apos;s expected behavior, at temperature 0 for determinism.
             <span className="text-foreground"> Errored</span> cases (network blips, malformed JSON) are
             excluded from stats but reported separately below.
           </p>

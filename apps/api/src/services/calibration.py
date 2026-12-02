@@ -8,15 +8,25 @@ behaves.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import TypedDict
 
 SCORES = (1, 2, 3, 4, 5)
+
+
+class AgreementMetrics(TypedDict):
+    """Shape returned by :func:`compute_agreement`."""
+
+    scored_cases: int
+    percent_agreement: float
+    cohens_kappa: float | None
+    confusion_matrix: dict[int, dict[int, int]]
 
 
 def empty_confusion_matrix() -> dict[int, dict[int, int]]:
     return {j: {h: 0 for h in SCORES} for j in SCORES}
 
 
-def compute_agreement(pairs: Iterable[tuple[int, int]]) -> dict:
+def compute_agreement(pairs: Iterable[tuple[int, int]]) -> AgreementMetrics:
     """Compute agreement metrics from (judge_score, human_score) pairs.
 
     Returns a dict with percent_agreement, cohens_kappa (None when degenerate),

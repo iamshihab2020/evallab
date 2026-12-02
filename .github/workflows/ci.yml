@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same ref makes the older run irrelevant.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: api · ruff + mypy + pytest
+    runs-on: ubuntu-latest
+
+    # Migrations are the one thing the unit suite cannot check, and they are the
+    # one thing that is painful to get wrong. gen_random_uuid() in 0004 needs
+    # Postgres 13+.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: evallab_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+
+      # 3.11 is the floor declared by `requires-python` and the version mypy is
+      # configured for. Testing the floor is what makes the claim honest; local
+      # development runs newer.
+      #
+      # `--locked` fails if uv.lock has drifted from pyproject.toml, which is the
+      # Python equivalent of pnpm's --frozen-lockfile.
+      - name: Install dependencies
+        run: uv sync --all-extras --dev --locked --python 3.11
+
+      - name: Lint
+        run: uv run --no-sync ruff check .
+
+      - name: Type-check (strict)
+        run: uv run --no-sync mypy src
+
+      # No GROQ_API_KEY here, deliberately. Every test stubs the LLM client, so CI
+      # makes zero live calls — and a workflow that needs a key is a workflow that
+      # can leak one. If a test ever needs credentials, mock it instead.
+      - name: Tests
+        run: uv run --no-sync pytest -q
+
+      # Up, back down one, and up again. Catches a migration that is not
+      # reversible, and re-runs the backfill so a broken one fails here rather
+      # than against real data.
+      - name: Migrations (up / down / up)
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/evallab_test
+        run: |
+          uv run --no-sync alembic upgrade head
+          uv run --no-sync alembic downgrade -1
+          uv run --no-sync alembic upgrade head
+
+  web:
+    name: web · eslint + next build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+
+      # Must precede setup-node: its `cache: pnpm` resolver needs the pnpm binary.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.0.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      # Runs `tsc` as part of the build. No NEXT_PUBLIC_* vars are set: every read
+      # falls back to "" (src/lib/api.ts), so the build is env-independent.
+      - name: Build
+        run: pnpm build
