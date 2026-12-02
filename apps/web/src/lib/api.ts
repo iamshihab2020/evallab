@@ -31,7 +31,11 @@ export async function api<T = unknown>(
   const res = await fetch(url, { ...init, headers });
   if (!res.ok) {
     const body = await res.text();
-    throw new ApiError(res.status, body, `${res.status} ${res.statusText}: ${body}`);
+    throw new ApiError(
+      res.status,
+      body,
+      `${res.status} ${res.statusText}: ${body}`,
+    );
   }
 
   const contentType = res.headers.get("Content-Type") ?? "";

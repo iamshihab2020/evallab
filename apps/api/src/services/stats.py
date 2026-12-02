@@ -1,4 +1,5 @@
 """Pure stats computation over a list of CaseResult rows."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -89,7 +90,8 @@ def compute_stats(
     # ALL 4 dim columns populated. Old rows have NULLs and are skipped; if
     # nothing qualifies we return None so the UI hides the strip cleanly.
     dim_qualified = [
-        r for r in successful
+        r
+        for r in successful
         if r.dim_accuracy is not None
         and r.dim_completeness is not None
         and r.dim_tone is not None

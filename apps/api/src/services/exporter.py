@@ -1,4 +1,5 @@
 """Markdown exporter for completed runs."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -79,21 +80,20 @@ def export_run_md(run: RunDetail) -> str:
 
     # Latency stats over successful cases only
     agent_lats = [
-        cr.agent_latency_ms for cr in run.case_results
+        cr.agent_latency_ms
+        for cr in run.case_results
         if cr.agent_latency_ms is not None and cr.error is None
     ]
     judge_lats = [
-        cr.judge_latency_ms for cr in run.case_results
+        cr.judge_latency_ms
+        for cr in run.case_results
         if cr.judge_latency_ms is not None and cr.error is None
     ]
     avg_agent = sum(agent_lats) / len(agent_lats) if agent_lats else 0
     avg_judge = sum(judge_lats) / len(judge_lats) if judge_lats else 0
 
     # Best 3 cases (top scores), only if we have any successful
-    successful = [
-        cr for cr in run.case_results
-        if cr.judge_score is not None and cr.error is None
-    ]
+    successful = [cr for cr in run.case_results if cr.judge_score is not None and cr.error is None]
     best_cases = sorted(successful, key=lambda c: -(c.judge_score or 0))[:3]
 
     lines: list[str] = []
@@ -221,7 +221,8 @@ def export_run_md(run: RunDetail) -> str:
         ]
         # Sort by avg score descending so strongest categories are at the top
         for cat, st in sorted(
-            s.per_category.items(), key=lambda kv: -kv[1].avg_score,
+            s.per_category.items(),
+            key=lambda kv: -kv[1].avg_score,
         ):
             lines.append(
                 f"| {cat} | {st.count} | {st.pass_rate:.0%} | {st.avg_score:.2f} |",
@@ -337,4 +338,4 @@ def _extract_user_input(cr: CaseResultRead) -> str:
     idx = cr.agent_prompt_sent.find(marker)
     if idx < 0:
         return cr.agent_prompt_sent
-    return cr.agent_prompt_sent[idx + len(marker):].strip()
+    return cr.agent_prompt_sent[idx + len(marker) :].strip()

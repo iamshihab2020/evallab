@@ -18,7 +18,13 @@ import {
 } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { JUDGE_MODELS } from "@/lib/models";
-import type { Agent, AgentVersion, Run, RunStartInput, TestSet } from "@/lib/types";
+import type {
+  Agent,
+  AgentVersion,
+  Run,
+  RunStartInput,
+  TestSet,
+} from "@/lib/types";
 
 export default function NewRunPage() {
   const router = useRouter();
@@ -58,15 +64,16 @@ export default function NewRunPage() {
   const selectedTestSet = testSets.data?.find((t) => t.id === testSetId);
   const selectedAgent = agents.data?.find((a) => a.id === agentId);
   const caseCount = selectedTestSet?.case_count ?? 0;
-  const estimatedSeconds = caseCount > 0 ? Math.ceil((caseCount * 2 * 60) / 28) : 0;
+  const estimatedSeconds =
+    caseCount > 0 ? Math.ceil((caseCount * 2 * 60) / 28) : 0;
   const estimatedMinutes = Math.floor(estimatedSeconds / 60);
   const estimatedRem = estimatedSeconds % 60;
   const eta =
     estimatedSeconds === 0
       ? "—"
       : estimatedMinutes > 0
-      ? `~${estimatedMinutes}m ${estimatedRem}s`
-      : `~${estimatedSeconds}s`;
+        ? `~${estimatedMinutes}m ${estimatedRem}s`
+        : `~${estimatedSeconds}s`;
 
   const canSubmit = !!testSetId && !!agentId && !mutation.isPending;
 
@@ -76,7 +83,10 @@ export default function NewRunPage() {
         back={{ href: "/runs", label: "Runs" }}
         eyebrow={
           <>
-            <Link href="/runs" className="hover:text-foreground transition-colors">
+            <Link
+              href="/runs"
+              className="hover:text-foreground transition-colors"
+            >
               Runs
             </Link>
             <span className="mx-1.5 opacity-40">/</span>
@@ -110,7 +120,10 @@ export default function NewRunPage() {
               {(testSets.data ?? []).length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   No test sets yet.{" "}
-                  <Link href="/test-sets/new" className="underline underline-offset-4">
+                  <Link
+                    href="/test-sets/new"
+                    className="underline underline-offset-4"
+                  >
                     Create one
                   </Link>
                   .
@@ -134,7 +147,9 @@ export default function NewRunPage() {
                   {(agents.data ?? []).map((a) => (
                     <SelectItem key={a.id} value={a.id}>
                       {a.name}{" "}
-                      <span className="text-muted-foreground ml-1">— {a.model}</span>
+                      <span className="text-muted-foreground ml-1">
+                        — {a.model}
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -170,7 +185,10 @@ export default function NewRunPage() {
               {(agents.data ?? []).length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   No agents yet.{" "}
-                  <Link href="/agents/new" className="underline underline-offset-4">
+                  <Link
+                    href="/agents/new"
+                    className="underline underline-offset-4"
+                  >
                     Create one
                   </Link>
                   .
@@ -246,8 +264,8 @@ export default function NewRunPage() {
           </div>
 
           <p className="text-xs text-muted-foreground leading-relaxed px-1">
-            Each case = 1 agent call + 1 judge call. Throttled to 28 RPM to
-            stay under Groq&apos;s free-tier ceiling.
+            Each case = 1 agent call + 1 judge call. Throttled to 28 RPM to stay
+            under Groq&apos;s free-tier ceiling.
           </p>
         </aside>
       </div>

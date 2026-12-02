@@ -80,6 +80,7 @@ A live, polished URL a recruiter can click through end-to-end. README tells the 
 - Go back to Render and update `CORS_ORIGINS` from `*` to the Vercel URL (+ `http://localhost:3000` for dev convenience). Restart Render service.
 
 **Verify:**
+
 - Open the Vercel URL fresh after Render has been idle ≥15 min.
 - Wake-up banner appears within ~3s; clears in 30–90s when Render finishes warming.
 - Network tab: `X-API-Key` header present on every API request.

@@ -58,7 +58,10 @@ export default function NewTestSetPage() {
         back={{ href: "/test-sets", label: "Test sets" }}
         eyebrow={
           <>
-            <Link href="/test-sets" className="hover:text-foreground transition-colors">
+            <Link
+              href="/test-sets"
+              className="hover:text-foreground transition-colors"
+            >
               Test sets
             </Link>
             <span className="mx-1.5 opacity-40">/</span>
@@ -76,7 +79,11 @@ export default function NewTestSetPage() {
         >
           <div className="space-y-2">
             <Label htmlFor="name">Name</Label>
-            <Input id="name" placeholder="e.g. SMS Customer Support v1" {...register("name")} />
+            <Input
+              id="name"
+              placeholder="e.g. SMS Customer Support v1"
+              {...register("name")}
+            />
             {errors.name && (
               <p className="text-sm text-destructive">{errors.name.message}</p>
             )}
@@ -101,7 +108,8 @@ export default function NewTestSetPage() {
               {...register("domain_context")}
             />
             <p className="text-xs text-muted-foreground">
-              Injected into judge / cluster / compare prompts so eval generalizes beyond customer support.
+              Injected into judge / cluster / compare prompts so eval
+              generalizes beyond customer support.
             </p>
           </div>
 
@@ -130,11 +138,16 @@ export default function NewTestSetPage() {
               <li>Create the test set.</li>
               <li>
                 <span className="text-foreground">Add cases</span> manually or
-                upload a CSV (<span className="font-mono text-xs">input,category,expected_behavior</span>).
+                upload a CSV (
+                <span className="font-mono text-xs">
+                  input,category,expected_behavior
+                </span>
+                ).
               </li>
               <li>
-                Pick an agent on the <span className="text-foreground">Runs</span> page
-                and start scoring.
+                Pick an agent on the{" "}
+                <span className="text-foreground">Runs</span> page and start
+                scoring.
               </li>
             </ol>
           </div>
@@ -143,7 +156,8 @@ export default function NewTestSetPage() {
             <p className="eyebrow">Tip</p>
             <p className="text-sm text-muted-foreground leading-relaxed">
               Categories are optional but make per-category breakdowns possible.
-              Common groupings: <span className="font-mono text-xs">refund</span>,{" "}
+              Common groupings:{" "}
+              <span className="font-mono text-xs">refund</span>,{" "}
               <span className="font-mono text-xs">complaint</span>,{" "}
               <span className="font-mono text-xs">qa</span>.
             </p>

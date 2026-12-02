@@ -5,6 +5,7 @@ Revises: 0002_ai_insights
 Create Date: 2026-05-01
 
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa

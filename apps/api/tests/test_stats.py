@@ -1,4 +1,5 @@
 """Verify compute_stats over hand-built fixtures."""
+
 from __future__ import annotations
 
 import uuid

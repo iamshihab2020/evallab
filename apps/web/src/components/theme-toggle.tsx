@@ -53,7 +53,11 @@ export function ThemeToggle() {
           transform: `translate(${mounted && theme === "light" ? "20px" : "0"}, -50%)`,
         }}
       >
-        {theme === "dark" ? <Moon className="h-3 w-3" /> : <Sun className="h-3 w-3" />}
+        {theme === "dark" ? (
+          <Moon className="h-3 w-3" />
+        ) : (
+          <Sun className="h-3 w-3" />
+        )}
       </span>
     </button>
   );

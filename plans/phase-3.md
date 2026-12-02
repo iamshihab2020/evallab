@@ -79,7 +79,7 @@ User can paste an input on the agent detail page, click "Test Prompt", and see t
   - "Run" button — disabled while pending. Mutation calls `POST /debug/test-prompt` with `{ agent_id, input }`.
   - Result panel: agent output (pre-formatted), latency_ms badge.
   - Error states: 401 → toast "Set NEXT_PUBLIC_API_KEY"; 429-after-retries → toast with the backend message.
-  - Note (small text): *"One Groq call per click; counts toward your daily 1k-request quota."*
+  - Note (small text): _"One Groq call per click; counts toward your daily 1k-request quota."_
 
 **Verify:** open agent v1 → paste "i want a refund for #12345" → see reply + latency. Spam-click 5 times in 10s → no errors, latency stays consistent.
 

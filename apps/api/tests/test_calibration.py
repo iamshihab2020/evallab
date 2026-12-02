@@ -1,4 +1,5 @@
 """Tests for compute_agreement: percent agreement + Cohen's kappa + confusion matrix."""
+
 from __future__ import annotations
 
 from src.services.calibration import compute_agreement

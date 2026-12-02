@@ -4,6 +4,7 @@ Rubrics are append-only — there is no PUT and no DELETE. Editing one in place
 would silently redefine every score that referenced it, which is the exact bug
 this table exists to prevent.
 """
+
 from __future__ import annotations
 
 from uuid import UUID

@@ -95,7 +95,9 @@ export function AgentForm({
           >
             {modelOptions.map((m) => (
               <option key={m} value={m}>
-                {AGENT_MODELS.includes(m) ? m : `${m} (unavailable — pick another)`}
+                {AGENT_MODELS.includes(m)
+                  ? m
+                  : `${m} (unavailable — pick another)`}
               </option>
             ))}
           </select>
@@ -111,7 +113,9 @@ export function AgentForm({
             {...register("max_tokens")}
           />
           {errors.max_tokens && (
-            <p className="text-sm text-destructive">{errors.max_tokens.message}</p>
+            <p className="text-sm text-destructive">
+              {errors.max_tokens.message}
+            </p>
           )}
         </div>
       </div>
@@ -135,7 +139,8 @@ export function AgentForm({
               onValueChange={(v) => field.onChange(v[0])}
             />
             <p className="text-xs text-muted-foreground">
-              Lower = more deterministic. The judge runs at 0.0; agents typically 0.5–0.9.
+              Lower = more deterministic. The judge runs at 0.0; agents
+              typically 0.5–0.9.
             </p>
           </div>
         )}

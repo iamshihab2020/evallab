@@ -134,7 +134,11 @@ export function StepRail() {
             size="sm"
             disabled={tCount === 0}
           >
-            {tCount > 0 ? <Link href="/agents/new">+ New</Link> : <span>+ New</span>}
+            {tCount > 0 ? (
+              <Link href="/agents/new">+ New</Link>
+            ) : (
+              <span>+ New</span>
+            )}
           </Button>
         ),
     },
@@ -142,7 +146,8 @@ export function StepRail() {
       n: 3,
       title: "Run",
       blurb: "Score the agent.",
-      status: rCount > 0 ? "done" : aCount > 0 && tCount > 0 ? "active" : "idle",
+      status:
+        rCount > 0 ? "done" : aCount > 0 && tCount > 0 ? "active" : "idle",
       cta:
         rCount > 0 ? (
           <Button asChild variant="ghost" size="sm">
@@ -157,7 +162,11 @@ export function StepRail() {
             size="sm"
             disabled={aCount === 0}
           >
-            {aCount > 0 ? <Link href="/runs/new">Start run</Link> : <span>Start run</span>}
+            {aCount > 0 ? (
+              <Link href="/runs/new">Start run</Link>
+            ) : (
+              <span>Start run</span>
+            )}
           </Button>
         ),
     },

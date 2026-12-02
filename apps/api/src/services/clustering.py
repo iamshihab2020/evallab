@@ -1,4 +1,5 @@
 """Group low-scoring case results into thematic failure clusters via LLM."""
+
 from __future__ import annotations
 
 import logging
@@ -47,7 +48,8 @@ __DOMAIN_CONTEXT_BLOCK__Return ONLY a JSON object of this shape, no other text:
 def build_cluster_system(domain_context: str | None) -> str:
     """Inject the optional DOMAIN CONTEXT block into the cluster system prompt."""
     return CLUSTER_SYSTEM_TEMPLATE.replace(
-        "__DOMAIN_CONTEXT_BLOCK__", domain_context_block(domain_context),
+        "__DOMAIN_CONTEXT_BLOCK__",
+        domain_context_block(domain_context),
     )
 
 

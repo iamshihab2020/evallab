@@ -42,11 +42,12 @@ User can: list/create/edit/delete test sets and agents; add cases manually; bulk
 
 - Endpoints (in `routes/test_sets.py` or new `routes/test_cases.py`):
   - `POST /test-sets/{id}/cases` — add single case. Auto-assign `position = max(position) + 1`.
-  - `POST /test-sets/{id}/cases/bulk` — `multipart/form-data` file upload. Parse with `csv.DictReader`. Strip BOM. Validate: required `input` and `expected_behavior` non-empty (`category` optional). On any row error, return 400 with `errors: [{row: <1-indexed>, message: ...}]` and don't insert anything (transaction rollback). *SPEC §"CSV format" says reject with 400 listing offending rows; this plan adopts all-or-nothing inserts so the user can fix the file and retry without partial state. Surface this in the inline upload help text.*
+  - `POST /test-sets/{id}/cases/bulk` — `multipart/form-data` file upload. Parse with `csv.DictReader`. Strip BOM. Validate: required `input` and `expected_behavior` non-empty (`category` optional). On any row error, return 400 with `errors: [{row: <1-indexed>, message: ...}]` and don't insert anything (transaction rollback). _SPEC §"CSV format" says reject with 400 listing offending rows; this plan adopts all-or-nothing inserts so the user can fix the file and retry without partial state. Surface this in the inline upload help text._
   - `PATCH /test-cases/{id}` — edit input/category/expected_behavior.
   - `DELETE /test-cases/{id}`.
 
 **Verify:**
+
 - Upload a 3-row CSV with valid headers → 3 cases inserted, `position` 1/2/3.
 - Upload one with an empty `input` on row 2 → 400, error mentions row 2, DB unchanged.
 - Excel-saved CSV with BOM → still parses.
@@ -77,6 +78,7 @@ User can: list/create/edit/delete test sets and agents; add cases manually; bulk
 - `src/routes/seeds.py` — `POST /api/v1/seeds/sms-support-v1` calling the function.
 
 **Verify:**
+
 - `python -m src.seeds.sms_support_v1` once → 30 cases + 2 agents in DB.
 - Run again → no duplicates, returns `already_loaded`.
 - Hit endpoint → same idempotent behavior.

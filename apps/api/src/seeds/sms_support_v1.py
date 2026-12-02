@@ -332,10 +332,14 @@ async def seed_sms_support_v1(db: AsyncSession) -> SeedLoadResult:
 
     if existing_ts is not None:
         existing_agents = (
-            await db.execute(
-                select(Agent).where(Agent.name.in_([a["name"] for a in SEED_AGENTS]))
+            (
+                await db.execute(
+                    select(Agent).where(Agent.name.in_([a["name"] for a in SEED_AGENTS]))
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return SeedLoadResult(
             already_loaded=True,
             test_set_id=existing_ts.id,

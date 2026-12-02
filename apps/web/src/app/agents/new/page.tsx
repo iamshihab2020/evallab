@@ -34,7 +34,10 @@ export default function NewAgentPage() {
         back={{ href: "/agents", label: "Agents" }}
         eyebrow={
           <>
-            <Link href="/agents" className="hover:text-foreground transition-colors">
+            <Link
+              href="/agents"
+              className="hover:text-foreground transition-colors"
+            >
               Agents
             </Link>
             <span className="mx-1.5 opacity-40">/</span>
@@ -65,9 +68,11 @@ export default function NewAgentPage() {
             <p className="eyebrow">Tips</p>
             <ul className="text-sm text-muted-foreground space-y-2.5 leading-relaxed">
               <li>
-                <span className="text-foreground">Be specific in the prompt.</span>{" "}
-                Reference the domain (e.g. &quot;e-commerce SMS support&quot;) and the
-                tone you want.
+                <span className="text-foreground">
+                  Be specific in the prompt.
+                </span>{" "}
+                Reference the domain (e.g. &quot;e-commerce SMS support&quot;)
+                and the tone you want.
               </li>
               <li>
                 <span className="text-foreground">Temperature 0.5–0.9</span> is

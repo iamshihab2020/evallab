@@ -3,7 +3,10 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
-import { FeaturedComparison, useFeaturedPair } from "@/components/featured-comparison";
+import {
+  FeaturedComparison,
+  useFeaturedPair,
+} from "@/components/featured-comparison";
 import { StepRail } from "@/components/step-rail";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
@@ -42,7 +45,10 @@ export default function Home() {
         </section>
       )}
 
-      <section className="space-y-4 fade-up" style={{ animationDelay: "120ms" }}>
+      <section
+        className="space-y-4 fade-up"
+        style={{ animationDelay: "120ms" }}
+      >
         <div className="flex items-baseline justify-between">
           <p className="eyebrow">Recent runs</p>
           {recent.length > 0 && (
@@ -73,7 +79,9 @@ export default function Home() {
                     {r.agent_name}
                   </span>
                   <span className="w-24 text-right font-mono tabular-nums text-muted-foreground">
-                    {r.pass_rate !== null ? `${(r.pass_rate * 100).toFixed(0)}%` : "—"}
+                    {r.pass_rate !== null
+                      ? `${(r.pass_rate * 100).toFixed(0)}%`
+                      : "—"}
                   </span>
                   <span className="w-24 flex justify-end">
                     <Badge
@@ -81,8 +89,8 @@ export default function Home() {
                         r.status === "completed"
                           ? "pass"
                           : r.status === "failed"
-                          ? "destructive"
-                          : "pending"
+                            ? "destructive"
+                            : "pending"
                       }
                     >
                       {r.status}

@@ -5,6 +5,7 @@ Groq's default effort a 320-token judge call ran out before emitting any JSON, s
 call_llm pins a low effort for them — and must not send the parameter to models
 that do not accept it.
 """
+
 from __future__ import annotations
 
 from types import SimpleNamespace

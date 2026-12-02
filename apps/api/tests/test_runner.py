@@ -4,6 +4,7 @@ The runner's DB ops are mocked rather than using a real session. The behavior
 under test is the orchestration logic (semaphore, error fan-out, status
 transitions), not SQLAlchemy itself.
 """
+
 from __future__ import annotations
 
 import asyncio

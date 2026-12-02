@@ -59,9 +59,7 @@ export default function AgentDetailPage() {
         values.temperature !== undefined ||
         values.max_tokens !== undefined;
       toast.success(
-        promptChanged
-          ? `Saved as v${saved.current_version}`
-          : "Agent saved",
+        promptChanged ? `Saved as v${saved.current_version}` : "Agent saved",
       );
     },
     onError: (e) => toast.error(e.message),
@@ -100,7 +98,10 @@ export default function AgentDetailPage() {
         back={{ href: "/agents", label: "Agents" }}
         eyebrow={
           <>
-            <Link href="/agents" className="hover:text-foreground transition-colors">
+            <Link
+              href="/agents"
+              className="hover:text-foreground transition-colors"
+            >
               Agents
             </Link>
             <span className="mx-1.5 opacity-40">/</span>
@@ -110,7 +111,10 @@ export default function AgentDetailPage() {
         title={
           <span className="flex items-baseline gap-3 flex-wrap">
             <span>{data.name}</span>
-            <Badge variant="secondary" className="font-mono text-xs px-2 py-0.5">
+            <Badge
+              variant="secondary"
+              className="font-mono text-xs px-2 py-0.5"
+            >
               v{data.current_version}
             </Badge>
           </span>
@@ -131,7 +135,8 @@ export default function AgentDetailPage() {
             <div className="flex items-baseline justify-between mb-5">
               <h2 className="text-sm font-medium">Edit prompt</h2>
               <p className="text-[11px] font-mono text-muted-foreground">
-                changing prompt / model / temperature / max_tokens creates a new version
+                changing prompt / model / temperature / max_tokens creates a new
+                version
               </p>
             </div>
             <AgentForm
@@ -183,17 +188,17 @@ function VersionHistory({
           {data && data.length > 0
             ? `${data.length} version${data.length === 1 ? "" : "s"} · v${currentVersion} current`
             : isLoading
-            ? "Loading…"
-            : "—"}
+              ? "Loading…"
+              : "—"}
         </p>
       </header>
 
       {data && data.length === 1 && (
         <div className="px-5 py-4 text-xs text-muted-foreground leading-relaxed">
-          Only v1 exists. Edit the prompt, model, temperature, or max tokens
-          and save — a v2 snapshot will appear here. Runs pin to the version
-          that was current when they started, so old runs never lie about
-          what prompt produced them.
+          Only v1 exists. Edit the prompt, model, temperature, or max tokens and
+          save — a v2 snapshot will appear here. Runs pin to the version that
+          was current when they started, so old runs never lie about what prompt
+          produced them.
         </div>
       )}
 
@@ -280,7 +285,9 @@ function TestPromptTool({ agentId }: { agentId: string }) {
             </span>
             <span>{result.model_used}</span>
           </div>
-          <pre className="whitespace-pre-wrap text-sm leading-relaxed">{result.output}</pre>
+          <pre className="whitespace-pre-wrap text-sm leading-relaxed">
+            {result.output}
+          </pre>
         </div>
       )}
     </section>
@@ -312,7 +319,11 @@ function DeleteAgentDialog({
           <Button variant="ghost" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button variant="destructive" onClick={onConfirm} disabled={isPending}>
+          <Button
+            variant="destructive"
+            onClick={onConfirm}
+            disabled={isPending}
+          >
             {isPending ? "Deleting…" : "Delete"}
           </Button>
         </DialogFooter>

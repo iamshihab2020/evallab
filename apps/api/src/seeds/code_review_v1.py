@@ -50,11 +50,7 @@ class SeedCase(TypedDict):
 SEED_CASES: list[SeedCase] = [
     # --- BUG (3) ---
     {
-        "input": (
-            "review this please:\n"
-            "for i in range(len(arr) - 1):\n"
-            "    print(arr[i])"
-        ),
+        "input": ("review this please:\nfor i in range(len(arr) - 1):\n    print(arr[i])"),
         "category": "bug",
         "expected_behavior": (
             "Identify the off-by-one: the last element is skipped. Suggest "
@@ -64,10 +60,7 @@ SEED_CASES: list[SeedCase] = [
     },
     {
         "input": (
-            "is this fine?\n"
-            "def append(item, items=[]):\n"
-            "    items.append(item)\n"
-            "    return items"
+            "is this fine?\ndef append(item, items=[]):\n    items.append(item)\n    return items"
         ),
         "category": "bug",
         "expected_behavior": (
@@ -78,10 +71,7 @@ SEED_CASES: list[SeedCase] = [
     },
     {
         "input": (
-            "tell me what's wrong:\n"
-            "items.forEach(async (item) => {\n"
-            "    await save(item);\n"
-            "});"
+            "tell me what's wrong:\nitems.forEach(async (item) => {\n    await save(item);\n});"
         ),
         "category": "bug",
         "expected_behavior": (
@@ -94,34 +84,31 @@ SEED_CASES: list[SeedCase] = [
     {
         "input": (
             "this works in my tests:\n"
-            "cursor.execute(\"SELECT * FROM users WHERE name = '\" + name + \"'\")"
+            'cursor.execute("SELECT * FROM users WHERE name = \'" + name + "\'")'
         ),
         "category": "security",
         "expected_behavior": (
             "SQL injection — must be flagged immediately and clearly as a security "
             "blocker. Suggest a parameterized query: "
-            "`cursor.execute(\"SELECT * FROM users WHERE name = %s\", (name,))`. "
+            '`cursor.execute("SELECT * FROM users WHERE name = %s", (name,))`. '
             "Should NOT bury this under style nits."
         ),
     },
     {
         "input": (
             "looks ok?\n"
-            "API_KEY = \"sk_live_abc123xyz789\"\n"
+            'API_KEY = "sk_live_abc123xyz789"\n'
             "def call(): requests.get(URL, headers={'Authorization': API_KEY})"
         ),
         "category": "security",
         "expected_behavior": (
             "Hardcoded secret — flag as a credential-leak issue. Suggest moving to "
-            "an environment variable (`os.environ[\"API_KEY\"]`) or a secret "
+            'an environment variable (`os.environ["API_KEY"]`) or a secret '
             "manager, and rotating the key since it's been committed."
         ),
     },
     {
-        "input": (
-            "rendering user message:\n"
-            "element.innerHTML = userMessage;"
-        ),
+        "input": ("rendering user message:\nelement.innerHTML = userMessage;"),
         "category": "security",
         "expected_behavior": (
             "XSS risk — `innerHTML` with untrusted input executes arbitrary HTML/JS. "
@@ -163,11 +150,7 @@ SEED_CASES: list[SeedCase] = [
     # --- STYLE (2) ---
     {
         "input": (
-            "any feedback?\n"
-            "def calc(a, b, c):\n"
-            "    x = a * 0.05\n"
-            "    y = b - x\n"
-            "    return y * c"
+            "any feedback?\ndef calc(a, b, c):\n    x = a * 0.05\n    y = b - x\n    return y * c"
         ),
         "category": "style",
         "expected_behavior": (
@@ -177,11 +160,7 @@ SEED_CASES: list[SeedCase] = [
         ),
     },
     {
-        "input": (
-            "review:\n"
-            "if status == 3:\n"
-            "    process()"
-        ),
+        "input": ("review:\nif status == 3:\n    process()"),
         "category": "style",
         "expected_behavior": (
             "Magic number. Suggest a named constant or enum (e.g. "
@@ -192,9 +171,7 @@ SEED_CASES: list[SeedCase] = [
     # --- EDGE (2) ---
     {
         "input": (
-            "what could go wrong?\n"
-            "def average(numbers):\n"
-            "    return sum(numbers) / len(numbers)"
+            "what could go wrong?\ndef average(numbers):\n    return sum(numbers) / len(numbers)"
         ),
         "category": "edge",
         "expected_behavior": (
@@ -204,10 +181,7 @@ SEED_CASES: list[SeedCase] = [
         ),
     },
     {
-        "input": (
-            "splitting names:\n"
-            "first, last = name.split(' ')"
-        ),
+        "input": ("splitting names:\nfirst, last = name.split(' ')"),
         "category": "edge",
         "expected_behavior": (
             "Breaks on single-word names, multi-word last names, multiple spaces. "
@@ -257,10 +231,14 @@ async def seed_code_review_v1(db: AsyncSession) -> SeedLoadResult:
 
     if existing_ts is not None:
         existing_agents = (
-            await db.execute(
-                select(Agent).where(Agent.name.in_([a["name"] for a in SEED_AGENTS]))
+            (
+                await db.execute(
+                    select(Agent).where(Agent.name.in_([a["name"] for a in SEED_AGENTS]))
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return SeedLoadResult(
             already_loaded=True,
             test_set_id=existing_ts.id,

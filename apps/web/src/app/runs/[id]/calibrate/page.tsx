@@ -11,7 +11,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
-import type { CaseResult, HumanScore, RunCalibration, RunDetail } from "@/lib/types";
+import type {
+  CaseResult,
+  HumanScore,
+  RunCalibration,
+  RunDetail,
+} from "@/lib/types";
 import { toast } from "sonner";
 
 const SCORES = [1, 2, 3, 4, 5] as const;
@@ -43,13 +48,10 @@ export default function CalibratePage() {
       score: number;
       note: string | null;
     }) =>
-      api<HumanScore>(
-        `/api/v1/case-results/${caseResultId}/human-score`,
-        {
-          method: "PUT",
-          body: JSON.stringify({ score, note }),
-        },
-      ),
+      api<HumanScore>(`/api/v1/case-results/${caseResultId}/human-score`, {
+        method: "PUT",
+        body: JSON.stringify({ score, note }),
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: runKey(id) });
       qc.invalidateQueries({ queryKey: calibrationKey(id) });
@@ -70,7 +72,8 @@ export default function CalibratePage() {
     },
   });
 
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (isLoading)
+    return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (!run) return <p className="text-sm text-destructive">Run not found.</p>;
 
   const scorable = run.case_results.filter(
@@ -83,7 +86,10 @@ export default function CalibratePage() {
         back={{ href: `/runs/${id}`, label: `Run ${id.slice(0, 8)}` }}
         eyebrow={
           <>
-            <Link href={`/runs/${id}`} className="hover:text-foreground transition-colors">
+            <Link
+              href={`/runs/${id}`}
+              className="hover:text-foreground transition-colors"
+            >
               Run {id.slice(0, 8)}
             </Link>
             <span className="mx-1.5 opacity-40">/</span>
@@ -95,21 +101,21 @@ export default function CalibratePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-normal">
-            Why calibrate?
-          </CardTitle>
+          <CardTitle className="text-sm font-normal">Why calibrate?</CardTitle>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground space-y-2">
           <p>
-            LLM-as-judge has known biases (verbosity, position, self-preference).
-            Score a sample of these cases yourself 1–5 against the same rubric the
-            judge used. The headline metrics show whether the judge agrees with you.
+            LLM-as-judge has known biases (verbosity, position,
+            self-preference). Score a sample of these cases yourself 1–5 against
+            the same rubric the judge used. The headline metrics show whether
+            the judge agrees with you.
           </p>
           <p>
-            <span className="text-foreground">% agreement</span> is exact-match rate.
-            <span className="text-foreground"> Cohen&apos;s κ</span> corrects for
-            chance: 0 = no better than random, 1 = perfect, &gt;0.6 is generally
-            considered substantial.
+            <span className="text-foreground">% agreement</span> is exact-match
+            rate.
+            <span className="text-foreground"> Cohen&apos;s κ</span> corrects
+            for chance: 0 = no better than random, 1 = perfect, &gt;0.6 is
+            generally considered substantial.
           </p>
         </CardContent>
       </Card>
@@ -117,9 +123,7 @@ export default function CalibratePage() {
       {calibration && <CalibrationSummary data={calibration} />}
 
       <div className="space-y-3">
-        <p className="eyebrow">
-          Cases to score ({scorable.length})
-        </p>
+        <p className="eyebrow">Cases to score ({scorable.length})</p>
         <div className="space-y-3">
           {scorable.map((cr) => (
             <ScoreRow
@@ -139,21 +143,19 @@ export default function CalibratePage() {
 
 function CalibrationSummary({ data }: { data: RunCalibration }) {
   const kappaText =
-    data.cohens_kappa === null
-      ? "—"
-      : data.cohens_kappa.toFixed(3);
+    data.cohens_kappa === null ? "—" : data.cohens_kappa.toFixed(3);
   const kappaHelp =
     data.cohens_kappa === null
       ? "κ undefined — needs at least 2 distinct human scores."
       : data.cohens_kappa >= 0.6
-      ? "Substantial agreement."
-      : data.cohens_kappa >= 0.4
-      ? "Moderate agreement."
-      : data.cohens_kappa >= 0.2
-      ? "Fair agreement."
-      : data.cohens_kappa >= 0
-      ? "Slight agreement — barely better than chance."
-      : "Worse than chance.";
+        ? "Substantial agreement."
+        : data.cohens_kappa >= 0.4
+          ? "Moderate agreement."
+          : data.cohens_kappa >= 0.2
+            ? "Fair agreement."
+            : data.cohens_kappa >= 0
+              ? "Slight agreement — barely better than chance."
+              : "Worse than chance.";
 
   return (
     <section className="rounded-lg border border-border bg-card p-6 space-y-5 fade-up">
@@ -162,7 +164,10 @@ function CalibrationSummary({ data }: { data: RunCalibration }) {
           <p className="eyebrow">Scored</p>
           <p className="text-3xl font-light tabular-nums">
             {data.scored_cases}
-            <span className="text-base text-muted-foreground"> / {data.total_cases}</span>
+            <span className="text-base text-muted-foreground">
+              {" "}
+              / {data.total_cases}
+            </span>
           </p>
         </div>
         <div>
@@ -173,7 +178,9 @@ function CalibrationSummary({ data }: { data: RunCalibration }) {
         </div>
         <div>
           <p className="eyebrow">Cohen&apos;s κ</p>
-          <p className="text-3xl font-light tabular-nums font-mono">{kappaText}</p>
+          <p className="text-3xl font-light tabular-nums font-mono">
+            {kappaText}
+          </p>
           <p className="text-xs text-muted-foreground mt-1">{kappaHelp}</p>
         </div>
       </div>
@@ -205,7 +212,10 @@ function ConfusionMatrix({
             judge↓ / human→
           </th>
           {SCORES.map((h) => (
-            <th key={h} className="px-2 py-1 text-muted-foreground font-normal w-10 text-center">
+            <th
+              key={h}
+              className="px-2 py-1 text-muted-foreground font-normal w-10 text-center"
+            >
               {h}
             </th>
           ))}
@@ -229,7 +239,9 @@ function ConfusionMatrix({
                   >
                     <span
                       className={`tabular-nums ${
-                        v > 0 && opacity > 0.4 ? "text-background" : "text-foreground"
+                        v > 0 && opacity > 0.4
+                          ? "text-background"
+                          : "text-foreground"
                       }`}
                     >
                       {v}
@@ -304,7 +316,9 @@ function ScoreRow({
         {cr.judge_reasoning && (
           <div>
             <p className="eyebrow">Judge reasoning</p>
-            <p className="text-sm text-muted-foreground">{cr.judge_reasoning}</p>
+            <p className="text-sm text-muted-foreground">
+              {cr.judge_reasoning}
+            </p>
           </div>
         )}
 
@@ -337,7 +351,9 @@ function ScoreRow({
             {human !== null && (
               <>
                 <span className="ml-2 text-xs text-muted-foreground">
-                  {human === cr.judge_score ? "agrees with judge" : `Δ ${human - (cr.judge_score ?? 0)}`}
+                  {human === cr.judge_score
+                    ? "agrees with judge"
+                    : `Δ ${human - (cr.judge_score ?? 0)}`}
                 </span>
                 <Button
                   type="button"

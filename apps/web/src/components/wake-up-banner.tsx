@@ -63,7 +63,10 @@ export function WakeUpBanner() {
             </span>
           </p>
         ) : (
-          <p>Backend isn&apos;t responding. Free tier daily quota may be exhausted.</p>
+          <p>
+            Backend isn&apos;t responding. Free tier daily quota may be
+            exhausted.
+          </p>
         )}
       </div>
     </div>

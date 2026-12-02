@@ -37,7 +37,9 @@ export default function AgentsPage() {
       {isLoading ? (
         <p className="text-sm text-muted-foreground font-mono">Loading…</p>
       ) : error ? (
-        <p className="text-sm text-destructive">Failed to load: {error.message}</p>
+        <p className="text-sm text-destructive">
+          Failed to load: {error.message}
+        </p>
       ) : data && data.length === 0 ? (
         <EmptyState
           eyebrow="No agents"
@@ -53,8 +55,14 @@ export default function AgentsPage() {
         <>
           <StatStrip
             items={[
-              { label: data && data.length === 1 ? "agent" : "agents", value: data?.length ?? 0 },
-              { label: uniqueModels === 1 ? "model" : "models", value: uniqueModels },
+              {
+                label: data && data.length === 1 ? "agent" : "agents",
+                value: data?.length ?? 0,
+              },
+              {
+                label: uniqueModels === 1 ? "model" : "models",
+                value: uniqueModels,
+              },
             ]}
           />
           <ul className="rounded-lg border border-border bg-card divide-y divide-border overflow-hidden fade-up">
@@ -89,7 +97,9 @@ export default function AgentsPage() {
                       </span>{" "}
                       <span className="opacity-60">tok</span>
                     </span>
-                    <span className="font-mono">{formatDateTime(a.created_at)}</span>
+                    <span className="font-mono">
+                      {formatDateTime(a.created_at)}
+                    </span>
                   </div>
                   <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
                 </button>

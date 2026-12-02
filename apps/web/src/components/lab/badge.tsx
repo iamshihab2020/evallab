@@ -15,8 +15,7 @@ const labBadge = cva(
         destructive:
           "border-destructive/30 text-destructive bg-destructive/[0.08]",
         outline: "border-border text-foreground",
-        pending:
-          "border-border text-muted-foreground bg-muted/40 pulse-amber",
+        pending: "border-border text-muted-foreground bg-muted/40 pulse-amber",
       },
     },
     defaultVariants: { variant: "default" },

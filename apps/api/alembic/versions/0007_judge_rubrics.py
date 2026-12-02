@@ -12,6 +12,7 @@ revision was produced by exactly this text, so backfilling every existing run to
 version 1 is accurate rather than merely convenient.
 
 """
+
 import json
 import uuid
 from collections.abc import Sequence

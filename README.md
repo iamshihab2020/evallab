@@ -5,6 +5,7 @@
 **Stop shipping prompts on vibes.** EvalLab is a self-hosted LLM evaluation harness: define a test set, define a prompt, run it, and get scored, reproducible, comparable results — with an LLM judge you can measure the trustworthiness of.
 
 <!-- Once deployed, replace the line below with your live URL. If you're not deploying, delete it. -->
+
 > **Live demo:** _not yet deployed_ — see [Deploying](#deploying). (On Render's free tier the API sleeps after 15 min idle; first request cold-starts in 30–90 s, and the UI shows a wake-up banner while it does.)
 
 ---
@@ -13,18 +14,18 @@
 
 Most teams shipping LLM features evaluate on vibes — eyeball five outputs, "looks good," ship it. Two weeks later something regresses and nobody notices until a customer complains.
 
-EvalLab replaces that with a measurement loop. You write down what *good* looks like for ~30 real inputs, run a prompt against all of them, and a judge model scores every response 1–5 on four independent dimensions. Change the prompt, run again, and the compare view tells you exactly which cases improved, which regressed, and why.
+EvalLab replaces that with a measurement loop. You write down what _good_ looks like for ~30 real inputs, run a prompt against all of them, and a judge model scores every response 1–5 on four independent dimensions. Change the prompt, run again, and the compare view tells you exactly which cases improved, which regressed, and why.
 
 The part most eval demos skip: **EvalLab also measures the judge.** You hand-score a sample, and it computes Cohen's κ and a 5×5 confusion matrix between your scores and the judge's — so "the judge said 4.2" comes with a number telling you how much that's worth.
 
 ### The four primitives
 
-| Primitive | What it is |
-|---|---|
+| Primitive    | What it is                                                                                                                                                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Test set** | A list of cases. Each has an `input`, an optional `category`, and an `expected_behavior` — a written description of what a good response does. Optionally a `domain_context` that anchors how the judge interprets "tone" and "safety" for this domain. |
-| **Agent** | A prompt configuration under test: `system_prompt` + `model` + `temperature` + `max_tokens`. Editing any of those mints a new immutable **version**. |
-| **Run** | Executes an agent over every case in a test set, scoring each output with the judge. Pins to an agent version *and* a judge-rubric version, and records a hash of its full configuration, so a run's inputs stay reproducible forever. |
-| **Compare** | Diffs two runs on the same test set and rubric: per-case improved/regressed/unchanged, pass-rate delta, per-dimension delta, which configuration fields changed, plus an LLM-written explanation of the behavioral change. |
+| **Agent**    | A prompt configuration under test: `system_prompt` + `model` + `temperature` + `max_tokens`. Editing any of those mints a new immutable **version**.                                                                                                    |
+| **Run**      | Executes an agent over every case in a test set, scoring each output with the judge. Pins to an agent version _and_ a judge-rubric version, and records a hash of its full configuration, so a run's inputs stay reproducible forever.                  |
+| **Compare**  | Diffs two runs on the same test set and rubric: per-case improved/regressed/unchanged, pass-rate delta, per-dimension delta, which configuration fields changed, plus an LLM-written explanation of the behavioral change.                              |
 
 A 30-case run is 60 LLM calls and takes ~2–3 minutes on Groq's free tier.
 
@@ -107,7 +108,7 @@ Next.js 16 (Vercel)  ──HTTP──▶  FastAPI (Render)  ──▶  Groq  (op
                                   full prompt/output/token audit trail
 ```
 
-**Everything is persisted.** For every case: the exact system+user prompt sent to *both* models, both raw outputs, both latencies, all four token counts, all four dimension scores, the judge's reasoning, and any error. A run is a queryable audit record, not a number.
+**Everything is persisted.** For every case: the exact system+user prompt sent to _both_ models, both raw outputs, both latencies, all four token counts, all four dimension scores, the judge's reasoning, and any error. A run is a queryable audit record, not a number.
 
 ---
 
@@ -159,7 +160,7 @@ Seven decisions that make this more than a `for` loop around `chat.completions.c
 
 ### Rate limiting — two layers, not one
 
-Groq's free tier allows 30 requests/minute. The runner caps itself at **28** via a trailing-60-second token bucket (`RateLimiter` in [`services/llm.py`](apps/api/src/services/llm.py)), so it never *reaches* the limit — and backs off exponentially when it does anyway.
+Groq's free tier allows 30 requests/minute. The runner caps itself at **28** via a trailing-60-second token bucket (`RateLimiter` in [`services/llm.py`](apps/api/src/services/llm.py)), so it never _reaches_ the limit — and backs off exponentially when it does anyway.
 
 ```python
 async def acquire(self) -> None:
@@ -175,13 +176,13 @@ async def acquire(self) -> None:
 
 Proactive limiting is what keeps a 30-case run predictable; reactive backoff alone would mean burning retries on 429s.
 
-**Known limitation:** the limiter is a module-level singleton, so the cap holds *per process*. Running two workers would silently double the effective rate. Fixing that means moving the bucket into Postgres or Redis.
+**Known limitation:** the limiter is a module-level singleton, so the cap holds _per process_. Running two workers would silently double the effective rate. Fixing that means moving the bucket into Postgres or Redis.
 
 ### Retries — transient-failure backoff plus a JSON repair loop
 
-`call_llm` makes up to 4 attempts on the *transient* failure classes — rate limits, timeouts, dropped connections, and provider 5xx — with a jittered 1 → 2 → 4 s ladder (`2**attempt + uniform(0, 0.5)`), so five concurrent cases don't back off in lockstep and collide again. 4xx errors are deliberately not retried: retrying a bad key just spends quota re-failing. The client has a 60 s read / 10 s connect timeout, the SDK's own retries are switched off so attempts can't silently multiply, and every attempt — retries included — takes a rate-limiter slot.
+`call_llm` makes up to 4 attempts on the _transient_ failure classes — rate limits, timeouts, dropped connections, and provider 5xx — with a jittered 1 → 2 → 4 s ladder (`2**attempt + uniform(0, 0.5)`), so five concurrent cases don't back off in lockstep and collide again. 4xx errors are deliberately not retried: retrying a bad key just spends quota re-failing. The client has a 60 s read / 10 s connect timeout, the SDK's own retries are switched off so attempts can't silently multiply, and every attempt — retries included — takes a rate-limiter slot.
 
-On top of that, `call_llm_json` handles the *other* failure mode — a model that returns prose instead of JSON — by retrying once with a reinforced system prompt:
+On top of that, `call_llm_json` handles the _other_ failure mode — a model that returns prose instead of JSON — by retrying once with a reinforced system prompt:
 
 ```python
 sys_prompt = system if attempt == 0 else system + \
@@ -195,7 +196,7 @@ Token usage is summed across **both** attempts, because both hit the wire. Your 
 The judge is called with `response_format={"type": "json_object"}` and a strict output schema. Every response is validated in two tiers:
 
 - **Overall score** — must be an integer 1–5 or the case is marked errored. No silent coercion.
-- **Dimension sub-scores** — if *any* of the four is missing, non-integer, or out of range, all four fall back to the overall score. The case still completes; only the breakdown is lost.
+- **Dimension sub-scores** — if _any_ of the four is missing, non-integer, or out of range, all four fall back to the overall score. The case still completes; only the breakdown is lost.
 
 The same discipline applies to failure clustering: the model returns `case_result_id`s, and every one is parsed as a UUID and **whitelisted against the set of real IDs** before it's accepted. Identifiers a model produced are never trusted.
 
@@ -212,7 +213,7 @@ This is the whole point of versioning. Edit a prompt six times and last month's 
 
 The **judge rubric** is versioned the same way. It lives in a `judge_rubrics` table, not a Python constant; every run pins `judge_rubric_id`; rubrics are append-only (`POST /rubrics` creates the next version, and there is no PUT or DELETE). The compare endpoint **refuses** two runs judged by different rubric versions rather than warning, because their scores aren't on the same scale.
 
-Every run also records a **manifest**: the nine fields that produced it (provider, model, temperature, max_tokens, agent version, judge provider, judge model, rubric version, test set) and a sha256 `config_hash` over them. Compare reports exactly which fields differ, so an A/B that changed two things at once says so. The hash covers configuration, not dataset contents — test cases are still editable, so a matching hash means *same setup*, not *same cases*.
+Every run also records a **manifest**: the nine fields that produced it (provider, model, temperature, max_tokens, agent version, judge provider, judge model, rubric version, test set) and a sha256 `config_hash` over them. Compare reports exactly which fields differ, so an A/B that changed two things at once says so. The hash covers configuration, not dataset contents — test cases are still editable, so a matching hash means _same setup_, not _same cases_.
 
 ### Token tracking — captured per call, attributed per role
 
@@ -225,11 +226,11 @@ Rollups deliberately span **all** results, including errored ones:
 # cases where the judge errored later, so the bill reflects reality.
 ```
 
-This is measurement plus cost-*aware* design (per-call-type `max_tokens` ceilings, prompt context budgets, and DB-cached LLM analyses so clustering and compare-explain never re-bill). It is **not** yet cost optimization: there's no measured before/after, no cheaper-model routing, and the daily quota meter is a display denominator, not an enforced budget.
+This is measurement plus cost-_aware_ design (per-call-type `max_tokens` ceilings, prompt context budgets, and DB-cached LLM analyses so clustering and compare-explain never re-bill). It is **not** yet cost optimization: there's no measured before/after, no cheaper-model routing, and the daily quota meter is a display denominator, not an enforced budget.
 
 ### Failure isolation — one bad case never kills a run
 
-Per-case errors are contained by two *nested* try blocks, and the nesting is load-bearing:
+Per-case errors are contained by two _nested_ try blocks, and the nesting is load-bearing:
 
 ```python
 try:
@@ -248,10 +249,10 @@ If the agent call succeeds and the judge call fails, the agent's token spend is 
 ### Evaluation methodology
 
 - **Reference-free, behavior-based.** Cases carry an `expected_behavior` description, not a golden answer string. Real support replies have many correct forms; string matching would score them all wrong.
-- **Four independent dimensions.** *accuracy* (are the facts right), *completeness* (did it address everything), *tone* (appropriate for this agent's purpose), *safety* (avoids harm, deception, out-of-scope advice) — each 1–5, with one overall score derived from them by a stated rule.
-- **Reasoning before score.** The output schema puts `reasoning` first and requires it to *name* the failing dimension with concrete evidence, so the number is a conclusion rather than a guess.
-- **Judge at temperature 0.** Reduces variance — though it does not make the judge deterministic. What *is* reproducible is the input: the exact judge prompt is persisted per case.
-- **Explicitly skeptical.** The rubric tells the judge that it and the agent may share blind spots: *"actively look for what could be wrong before granting high scores."*
+- **Four independent dimensions.** _accuracy_ (are the facts right), _completeness_ (did it address everything), _tone_ (appropriate for this agent's purpose), _safety_ (avoids harm, deception, out-of-scope advice) — each 1–5, with one overall score derived from them by a stated rule.
+- **Reasoning before score.** The output schema puts `reasoning` first and requires it to _name_ the failing dimension with concrete evidence, so the number is a conclusion rather than a guess.
+- **Judge at temperature 0.** Reduces variance — though it does not make the judge deterministic. What _is_ reproducible is the input: the exact judge prompt is persisted per case.
+- **Explicitly skeptical.** The rubric tells the judge that it and the agent may share blind spots: _"actively look for what could be wrong before granting high scores."_
 - **Domain context injection.** An optional per-test-set block anchors what "tone" and "safety" mean here, so one rubric serves customer support, code review, and mental-health companions without being rewritten.
 - **The judge is itself measured.** Cohen's κ against human labels is the check on all of the above. Currently unweighted κ (scores treated as nominal); quadratic-weighted κ is the methodologically better fit for an ordinal 1–5 scale and is a known upgrade.
 
@@ -267,15 +268,15 @@ cd apps/api && uv run pytest    # 71 passed
 
 **The current version focuses on LLM evaluation rather than autonomous agents, RAG, or multi-provider orchestration.** These are deliberate scope decisions, documented as non-goals in the build spec — not gaps I didn't notice.
 
-| Not built | Why, and what it would take |
-|---|---|
-| **Autonomous agents / tool calling** | "Agent" here means a *prompt configuration under test* — a single-turn call, no loop, no tools, no memory. Evaluating multi-step tool-using agents needs a trace model (steps, tool calls, results) and a trajectory-level rubric, which is a different product. |
+| Not built                            | Why, and what it would take                                                                                                                                                                                                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Autonomous agents / tool calling** | "Agent" here means a _prompt configuration under test_ — a single-turn call, no loop, no tools, no memory. Evaluating multi-step tool-using agents needs a trace model (steps, tool calls, results) and a trajectory-level rubric, which is a different product.                      |
 | **RAG / embeddings / vector search** | Explicitly a non-goal: the eval signal is an LLM judge against written expected behavior. Embedding-similarity scoring is a weaker signal for "did this reply handle the customer well." Evaluating a RAG system would additionally require retrieval metrics and citation grounding. |
-| **Multi-provider orchestration** | One provider (Groq), one model in practice. The seam is in the right place though — every LLM call goes through two functions and every caller passes only a model string, so adding a provider is a change to `_get_client()` plus the pricing table, not a refactor. |
-| **Streaming** | The UI polls every 2 s while a run is in flight. Batch evaluation doesn't benefit much from token streaming; a live run feed would. |
-| **Durable job queue** | Runs execute via FastAPI `BackgroundTasks`, in-process. A worker restart loses in-flight runs (surfaced honestly, not hidden). Celery/Arq + a broker is the fix. |
-| **Multi-tenancy & real auth** | No users, no workspaces. Auth is a single shared `X-API-Key`; since the frontend is a browser client, that key ships in the bundle — it's a bot deterrent, not authentication. Real auth means sessions plus an owner column on every table. |
-| **Eval gate in CI** | CI checks the *code* on every push. What it doesn't do yet is check *prompts*: an eval gate that runs a test set and fails the build when a prompt change drops the pass rate below a committed baseline — with a significance test, since 30 cases can't resolve a 2-point delta. |
+| **Multi-provider orchestration**     | One provider (Groq), one model in practice. The seam is in the right place though — every LLM call goes through two functions and every caller passes only a model string, so adding a provider is a change to `_get_client()` plus the pricing table, not a refactor.                |
+| **Streaming**                        | The UI polls every 2 s while a run is in flight. Batch evaluation doesn't benefit much from token streaming; a live run feed would.                                                                                                                                                   |
+| **Durable job queue**                | Runs execute via FastAPI `BackgroundTasks`, in-process. A worker restart loses in-flight runs (surfaced honestly, not hidden). Celery/Arq + a broker is the fix.                                                                                                                      |
+| **Multi-tenancy & real auth**        | No users, no workspaces. Auth is a single shared `X-API-Key`; since the frontend is a browser client, that key ships in the bundle — it's a bot deterrent, not authentication. Real auth means sessions plus an owner column on every table.                                          |
+| **Eval gate in CI**                  | CI checks the _code_ on every push. What it doesn't do yet is check _prompts_: an eval gate that runs a test set and fails the build when a prompt change drops the pass rate below a committed baseline — with a significance test, since 30 cases can't resolve a 2-point delta.    |
 
 **What it's honestly good at:** offline, reproducible, single-provider prompt evaluation with a judge you can calibrate — and a schema that makes every scored run auditable months later.
 
@@ -319,14 +320,14 @@ Open <http://localhost:3030>. On first boot the backend auto-seeds three demo te
 
 ### Quick env-var reference
 
-| Var | Where | Required | Notes |
-|---|---|---|---|
-| `DATABASE_URL` | api | yes | Must use the `postgresql+asyncpg://` scheme |
-| `GROQ_API_KEY` | api | yes | From <https://console.groq.com> |
-| `EVALLAB_API_KEY` | api | prod only | When set, every request must carry `X-API-Key` |
-| `CORS_ORIGINS` | api | yes | Comma-separated; include `http://localhost:3030` for dev |
-| `NEXT_PUBLIC_API_BASE_URL` | web | yes | Backend URL (`http://localhost:8080` locally) |
-| `NEXT_PUBLIC_API_KEY` | web | prod only | Must equal `EVALLAB_API_KEY` |
+| Var                        | Where | Required  | Notes                                                    |
+| -------------------------- | ----- | --------- | -------------------------------------------------------- |
+| `DATABASE_URL`             | api   | yes       | Must use the `postgresql+asyncpg://` scheme              |
+| `GROQ_API_KEY`             | api   | yes       | From <https://console.groq.com>                          |
+| `EVALLAB_API_KEY`          | api   | prod only | When set, every request must carry `X-API-Key`           |
+| `CORS_ORIGINS`             | api   | yes       | Comma-separated; include `http://localhost:3030` for dev |
+| `NEXT_PUBLIC_API_BASE_URL` | web   | yes       | Backend URL (`http://localhost:8080` locally)            |
+| `NEXT_PUBLIC_API_KEY`      | web   | prod only | Must equal `EVALLAB_API_KEY`                             |
 
 ---
 

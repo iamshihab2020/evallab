@@ -5,6 +5,7 @@ on a categorical scale. We use the unweighted form (1-5 scores treated as
 nominal categories) — simple to interpret and matches how the judge actually
 behaves.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterable

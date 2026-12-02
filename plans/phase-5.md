@@ -13,7 +13,7 @@ User picks two completed runs against the **same test set**, sees side-by-side s
 **Goal:** types for `/runs/compare` response.
 
 - Append to `apps/api/src/schemas.py`:
-  - `RunCompare { run_a: RunDetail, run_b: RunDetail, pass_rate_delta: float, cases_improved: list[UUID], cases_regressed: list[UUID], cases_unchanged: list[UUID], cases_errored: list[UUID] }`. *Extends SPEC §"Pydantic schemas" with `cases_errored` so cases that errored in either run are reported separately rather than silently lumped into `unchanged`.*
+  - `RunCompare { run_a: RunDetail, run_b: RunDetail, pass_rate_delta: float, cases_improved: list[UUID], cases_regressed: list[UUID], cases_unchanged: list[UUID], cases_errored: list[UUID] }`. _Extends SPEC §"Pydantic schemas" with `cases_errored` so cases that errored in either run are reported separately rather than silently lumped into `unchanged`._
 
 ### 5.2 — Compare endpoint
 
@@ -70,13 +70,14 @@ User picks two completed runs against the **same test set**, sees side-by-side s
   - **Run B `Select`** — disabled until A is picked. Once A is picked, options filter to runs where `test_set_id === runA.test_set_id` AND `id !== runA.id`.
   - On both selected, fetch `/runs/compare?a=&b=`. On 400 (mismatch) → show inline error with the backend message.
 - Display once data loads:
-  - **Headline**: *"Run A: 87% · Run B: 82% · Δ -5%"* with green/red color on the delta.
+  - **Headline**: _"Run A: 87% · Run B: 82% · Δ -5%"_ with green/red color on the delta.
   - **Two columns** side-by-side: stats card per run (pass rate, avg, distribution mini-bars).
   - **Diff table**: row per test case present in both. Columns: input (truncated), category, A score, B score, Δ. Sortable by Δ. Row highlight: green bg if improved, red bg if regressed, neutral if unchanged.
   - Click a row → `Dialog` with side-by-side outputs (A vs B), expected behavior, judge reasonings.
 - Counts under the table: "N improved, M regressed, K unchanged" matching the buckets from the API.
 
 **Verify:**
+
 - Run agent v1 + agent v2 against the same seed test set → compare → see realistic diffs (likely v2 wins on `complaint`, similar on `qa`).
 - Try comparing across different test sets → backend rejects with the exact SPEC message; UI surfaces it cleanly.
 

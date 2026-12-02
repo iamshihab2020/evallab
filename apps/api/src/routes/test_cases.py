@@ -94,9 +94,7 @@ async def bulk_upload_cases(
             errors.append(CSVUploadRowError(row=i, message="`input` is required"))
             continue
         if not cleaned.get("expected_behavior"):
-            errors.append(
-                CSVUploadRowError(row=i, message="`expected_behavior` is required")
-            )
+            errors.append(CSVUploadRowError(row=i, message="`expected_behavior` is required"))
             continue
         rows.append(cleaned)
 

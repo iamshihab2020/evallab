@@ -76,7 +76,8 @@ export default function RunDetailPage() {
     },
   });
 
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (isLoading)
+    return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (error || !data)
     return (
       <p className="text-sm text-destructive">
@@ -90,7 +91,10 @@ export default function RunDetailPage() {
         back={{ href: "/runs", label: "Runs" }}
         eyebrow={
           <>
-            <Link href="/runs" className="hover:text-foreground transition-colors">
+            <Link
+              href="/runs"
+              className="hover:text-foreground transition-colors"
+            >
               Runs
             </Link>
             <span className="mx-1.5 opacity-40">/</span>
@@ -123,7 +127,9 @@ export default function RunDetailPage() {
                     `evallab-run-${data.id}.md`,
                   );
                 } catch (e) {
-                  toast.error(e instanceof Error ? e.message : "Download failed");
+                  toast.error(
+                    e instanceof Error ? e.message : "Download failed",
+                  );
                 }
               }}
             >
@@ -134,53 +140,80 @@ export default function RunDetailPage() {
       />
 
       <div className="space-y-8">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs fade-up">
-        <MetaItem label="Test set" value={
-          <Link href={`/test-sets/${data.test_set_id}`} className="lime-underline">
-            {data.test_set_name}
-          </Link>
-        } />
-        <MetaItem label="Agent" value={
-          <span className="inline-flex items-baseline gap-2">
-            <Link href={`/agents/${data.agent_id}`} className="lime-underline">
-              {data.agent_name}
-            </Link>
-            {data.agent_version != null && (
-              <Badge variant="secondary" className="font-mono text-[10px] px-1.5 py-0">
-                v{data.agent_version}
-              </Badge>
-            )}
-          </span>
-        } />
-        <MetaItem label="Judge" value={<span className="font-mono">{data.judge_model}</span>} />
-        <MetaItem label="Started" value={<span className="font-mono">{formatDateTime(data.started_at)}</span>} />
-      </div>
-
-      {data.test_set_domain_context && (
-        <div className="rounded-lg border border-border bg-card px-4 py-3 fade-up">
-          <p className="eyebrow">Domain</p>
-          <p className="mt-1 text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
-            {data.test_set_domain_context}
-          </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs fade-up">
+          <MetaItem
+            label="Test set"
+            value={
+              <Link
+                href={`/test-sets/${data.test_set_id}`}
+                className="lime-underline"
+              >
+                {data.test_set_name}
+              </Link>
+            }
+          />
+          <MetaItem
+            label="Agent"
+            value={
+              <span className="inline-flex items-baseline gap-2">
+                <Link
+                  href={`/agents/${data.agent_id}`}
+                  className="lime-underline"
+                >
+                  {data.agent_name}
+                </Link>
+                {data.agent_version != null && (
+                  <Badge
+                    variant="secondary"
+                    className="font-mono text-[10px] px-1.5 py-0"
+                  >
+                    v{data.agent_version}
+                  </Badge>
+                )}
+              </span>
+            }
+          />
+          <MetaItem
+            label="Judge"
+            value={<span className="font-mono">{data.judge_model}</span>}
+          />
+          <MetaItem
+            label="Started"
+            value={
+              <span className="font-mono">
+                {formatDateTime(data.started_at)}
+              </span>
+            }
+          />
         </div>
-      )}
 
-      {data.error && (
-        <Card className="border-destructive">
-          <CardHeader>
-            <CardTitle className="text-destructive">Run failed</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <pre className="whitespace-pre-wrap text-sm">{data.error}</pre>
-          </CardContent>
-        </Card>
-      )}
+        {data.test_set_domain_context && (
+          <div className="rounded-lg border border-border bg-card px-4 py-3 fade-up">
+            <p className="eyebrow">Domain</p>
+            <p className="mt-1 text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
+              {data.test_set_domain_context}
+            </p>
+          </div>
+        )}
 
-      {(data.status === "running" || data.status === "pending") && (
-        <RunningView data={data} />
-      )}
+        {data.error && (
+          <Card className="border-destructive">
+            <CardHeader>
+              <CardTitle className="text-destructive">Run failed</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <pre className="whitespace-pre-wrap text-sm">{data.error}</pre>
+            </CardContent>
+          </Card>
+        )}
 
-      {data.status === "completed" && data.stats && <CompletedView data={data} />}
+        {(data.status === "running" || data.status === "pending") && (
+          <RunningView data={data} />
+        )}
+
+        {data.status === "completed" && data.stats && (
+          <CompletedView data={data} />
+        )}
       </div>
     </div>
   );
@@ -227,11 +260,14 @@ function Glossary() {
         <div className="space-y-2 max-w-2xl">
           <p className="eyebrow">What am I looking at</p>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            <span className="text-foreground">Pass rate</span> = % of scored cases ≥ 4. The
-            <span className="text-foreground"> judge</span> is a second LLM call that scores the agent&apos;s
-            response 1–5 against the case&apos;s expected behavior, at temperature 0 for determinism.
-            <span className="text-foreground"> Errored</span> cases (network blips, malformed JSON) are
-            excluded from stats but reported separately below.
+            <span className="text-foreground">Pass rate</span> = % of scored
+            cases ≥ 4. The
+            <span className="text-foreground"> judge</span> is a second LLM call
+            that scores the agent&apos;s response 1–5 against the case&apos;s
+            expected behavior, at temperature 0 for determinism.
+            <span className="text-foreground"> Errored</span> cases (network
+            blips, malformed JSON) are excluded from stats but reported
+            separately below.
           </p>
         </div>
         <button
@@ -246,7 +282,13 @@ function Glossary() {
 }
 
 /** Big serif italic numeral that counts up from 0 to value over 800ms. */
-function CountUp({ value, format }: { value: number; format: (n: number) => string }) {
+function CountUp({
+  value,
+  format,
+}: {
+  value: number;
+  format: (n: number) => string;
+}) {
   const [shown, setShown] = useState(0);
   useEffect(() => {
     const start = performance.now();
@@ -275,8 +317,9 @@ function RunningView({ data }: { data: RunDetail }) {
   // Build a slot for every case (filled or pending)
   const filledByIndex = new Map<number, CaseResult>();
   data.case_results.forEach((cr, i) => filledByIndex.set(i, cr));
-  const slots = Array.from({ length: Math.max(total, data.case_results.length) }, (_, i) =>
-    filledByIndex.get(i),
+  const slots = Array.from(
+    { length: Math.max(total, data.case_results.length) },
+    (_, i) => filledByIndex.get(i),
   );
 
   // Estimate remaining time at 28 RPM, 2 calls per case
@@ -286,8 +329,8 @@ function RunningView({ data }: { data: RunDetail }) {
     remainingSec === 0
       ? "—"
       : remainingSec >= 60
-      ? `~${Math.floor(remainingSec / 60)}m ${remainingSec % 60}s left`
-      : `~${remainingSec}s left`;
+        ? `~${Math.floor(remainingSec / 60)}m ${remainingSec % 60}s left`
+        : `~${remainingSec}s left`;
 
   return (
     <div className="space-y-8">
@@ -369,7 +412,10 @@ function RunningView({ data }: { data: RunDetail }) {
 /** Compact case grid — fills as cases complete. Color = score. */
 function CaseDotGrid({ slots }: { slots: (CaseResult | undefined)[] }) {
   return (
-    <div className="grid gap-1.5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(20px, 1fr))" }}>
+    <div
+      className="grid gap-1.5"
+      style={{ gridTemplateColumns: "repeat(auto-fill, minmax(20px, 1fr))" }}
+    >
       {slots.map((cr, i) => {
         if (!cr) {
           return (
@@ -419,10 +465,14 @@ function CompletedView({ data }: { data: RunDetail }) {
           <div className="space-y-3">
             <p className="eyebrow">Pass rate</p>
             <p className="text-7xl sm:text-8xl font-light tracking-tight tabular-nums leading-none">
-              <CountUp value={s.pass_rate * 100} format={(n) => `${n.toFixed(0)}%`} />
+              <CountUp
+                value={s.pass_rate * 100}
+                format={(n) => `${n.toFixed(0)}%`}
+              />
             </p>
             <p className="text-sm text-muted-foreground max-w-md">
-              {s.successful_cases} of {s.total_cases} cases scored ≥ 4 by the judge.
+              {s.successful_cases} of {s.total_cases} cases scored ≥ 4 by the
+              judge.
             </p>
           </div>
           <div
@@ -430,7 +480,9 @@ function CompletedView({ data }: { data: RunDetail }) {
           >
             <KpiCell
               label="Avg"
-              value={<CountUp value={s.avg_score} format={(n) => n.toFixed(2)} />}
+              value={
+                <CountUp value={s.avg_score} format={(n) => n.toFixed(2)} />
+              }
             />
             <KpiCell
               label="Scored"
@@ -447,7 +499,9 @@ function CompletedView({ data }: { data: RunDetail }) {
               <KpiCell
                 label="Cost"
                 value={
-                  <span title={`${s.tokens_total.toLocaleString()} tok (${s.tokens_in.toLocaleString()} in · ${s.tokens_out.toLocaleString()} out)`}>
+                  <span
+                    title={`${s.tokens_total.toLocaleString()} tok (${s.tokens_in.toLocaleString()} in · ${s.tokens_out.toLocaleString()} out)`}
+                  >
                     {s.estimated_cost_usd > 0
                       ? `~$${s.estimated_cost_usd.toFixed(4)}`
                       : `${formatCompact(s.tokens_total)} tok`}
@@ -498,17 +552,27 @@ function CompletedView({ data }: { data: RunDetail }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="font-mono text-[10px] uppercase tracking-widest">Category</TableHead>
-                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">N</TableHead>
-                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">Pass</TableHead>
-                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">Avg</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase tracking-widest">
+                    Category
+                  </TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">
+                    N
+                  </TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">
+                    Pass
+                  </TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">
+                    Avg
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {Object.entries(s.per_category).map(([cat, c]) => (
                   <TableRow key={cat}>
                     <TableCell className="capitalize">{cat}</TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">{c.count}</TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">
+                      {c.count}
+                    </TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
                       {(c.pass_rate * 100).toFixed(0)}%
                     </TableCell>
@@ -533,7 +597,9 @@ function CompletedView({ data }: { data: RunDetail }) {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {s.worst_cases.map((w) => {
-              const cr = data.case_results.find((c) => c.id === w.case_result_id);
+              const cr = data.case_results.find(
+                (c) => c.id === w.case_result_id,
+              );
               return (
                 <WorstCard
                   key={w.case_result_id}
@@ -555,7 +621,9 @@ function CompletedView({ data }: { data: RunDetail }) {
 
       {data.errored_cases > 0 && (
         <section className="space-y-3">
-          <p className="eyebrow text-destructive">Errors ({data.errored_cases})</p>
+          <p className="eyebrow text-destructive">
+            Errors ({data.errored_cases})
+          </p>
           <ErrorGroups caseResults={data.case_results} />
         </section>
       )}
@@ -626,7 +694,10 @@ function summarizeError(err: string): ErrorSummary {
 }
 
 function ErrorGroups({ caseResults }: { caseResults: CaseResult[] }) {
-  const groups = new Map<string, { summary: ErrorSummary; errors: CaseResult[] }>();
+  const groups = new Map<
+    string,
+    { summary: ErrorSummary; errors: CaseResult[] }
+  >();
   for (const cr of caseResults) {
     if (!cr.error) continue;
     const summary = summarizeError(cr.error);
@@ -634,7 +705,9 @@ function ErrorGroups({ caseResults }: { caseResults: CaseResult[] }) {
     if (existing) existing.errors.push(cr);
     else groups.set(summary.kind, { summary, errors: [cr] });
   }
-  const sorted = [...groups.values()].sort((a, b) => b.errors.length - a.errors.length);
+  const sorted = [...groups.values()].sort(
+    (a, b) => b.errors.length - a.errors.length,
+  );
 
   return (
     <div className="space-y-3">
@@ -651,7 +724,9 @@ function ErrorDetail({ error }: { error: string }) {
     <div className="rounded-lg border border-destructive/30 bg-destructive/[0.04] p-4 space-y-2">
       <p className="text-sm text-destructive font-medium">{summary.headline}</p>
       {summary.hint && (
-        <p className="text-xs text-muted-foreground leading-relaxed">{summary.hint}</p>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          {summary.hint}
+        </p>
       )}
       <details className="text-xs">
         <summary className="cursor-pointer text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors">
@@ -675,13 +750,17 @@ function ErrorGroup({
   return (
     <div className="rounded-lg border border-destructive/30 bg-destructive/[0.04] p-4 space-y-2">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
-        <p className="text-sm text-destructive font-medium">{summary.headline}</p>
+        <p className="text-sm text-destructive font-medium">
+          {summary.headline}
+        </p>
         <span className="font-mono text-xs text-destructive/80 tabular-nums">
           {errors.length} case{errors.length === 1 ? "" : "s"}
         </span>
       </div>
       {summary.hint && (
-        <p className="text-xs text-muted-foreground leading-relaxed">{summary.hint}</p>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          {summary.hint}
+        </p>
       )}
       <Collapsible>
         <CollapsibleTrigger asChild>
@@ -715,7 +794,10 @@ function RunConfiguration({ manifest }: { manifest: RunManifest }) {
     {
       field: "agent_version_id",
       value: manifest.agent_version_id ?? "—",
-      note: manifest.agent_version !== null ? `v${manifest.agent_version}` : undefined,
+      note:
+        manifest.agent_version !== null
+          ? `v${manifest.agent_version}`
+          : undefined,
     },
     { field: "judge_provider", value: manifest.judge_provider },
     { field: "judge_model", value: manifest.judge_model },
@@ -744,11 +826,13 @@ function RunConfiguration({ manifest }: { manifest: RunManifest }) {
         <CollapsibleContent className="px-4 pb-4 space-y-3">
           <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
             These nine fields are hashed into{" "}
-            <span className="font-mono text-foreground">{manifest.config_hash_short}</span>.
-            Two runs are directly comparable when this hash differs only in the dimension
-            under test. It covers configuration, not dataset contents — test-set cases are
-            still editable, so a matching hash means <em>same setup</em>, not{" "}
-            <em>same cases</em>.
+            <span className="font-mono text-foreground">
+              {manifest.config_hash_short}
+            </span>
+            . Two runs are directly comparable when this hash differs only in
+            the dimension under test. It covers configuration, not dataset
+            contents — test-set cases are still editable, so a matching hash
+            means <em>same setup</em>, not <em>same cases</em>.
           </p>
           <dl className="divide-y divide-border/60 border-y border-border/60">
             {rows.map((r) => (
@@ -762,7 +846,9 @@ function RunConfiguration({ manifest }: { manifest: RunManifest }) {
                 <dd className="font-mono text-[11px] text-right break-all">
                   {r.value}
                   {r.note && (
-                    <span className="ml-2 text-muted-foreground">({r.note})</span>
+                    <span className="ml-2 text-muted-foreground">
+                      ({r.note})
+                    </span>
                   )}
                 </dd>
               </div>
@@ -828,17 +914,25 @@ function ScoreDistribution({
             transition={{ delay: 0.06 * idx }}
             className="flex items-center gap-3"
           >
-            <span className="w-4 font-mono text-xs tabular-nums text-muted-foreground">{i}</span>
+            <span className="w-4 font-mono text-xs tabular-nums text-muted-foreground">
+              {i}
+            </span>
             <div className="flex-1 h-2 rounded-full bg-secondary overflow-hidden">
               <motion.div
                 className={`h-full rounded-full ${barColor}`}
                 style={{ opacity }}
                 initial={{ width: 0 }}
                 animate={{ width: `${pct}%` }}
-                transition={{ duration: 0.5, delay: 0.05 * idx, ease: [0.2, 0.7, 0.2, 1] }}
+                transition={{
+                  duration: 0.5,
+                  delay: 0.05 * idx,
+                  ease: [0.2, 0.7, 0.2, 1],
+                }}
               />
             </div>
-            <span className="w-10 text-right font-mono text-xs tabular-nums">{n}</span>
+            <span className="w-10 text-right font-mono text-xs tabular-nums">
+              {n}
+            </span>
           </motion.div>
         );
       })}
@@ -861,9 +955,13 @@ function WorstCard({
     <Card>
       <CardHeader>
         <div className="flex items-start justify-between gap-3">
-          <CardTitle className="text-sm font-normal leading-relaxed">{input}</CardTitle>
+          <CardTitle className="text-sm font-normal leading-relaxed">
+            {input}
+          </CardTitle>
           <Badge
-            variant={score >= 4 ? "pass" : score <= 2 ? "destructive" : "secondary"}
+            variant={
+              score >= 4 ? "pass" : score <= 2 ? "destructive" : "secondary"
+            }
           >
             score {score}
           </Badge>
@@ -897,7 +995,11 @@ function WorstCard({
         {cr && (cr.agent_prompt_sent || cr.judge_prompt_sent) && (
           <Collapsible>
             <CollapsibleTrigger asChild>
-              <Button variant="ghost" size="sm" className="px-0 text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-0 text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground"
+              >
                 Show full prompts
               </Button>
             </CollapsibleTrigger>
@@ -967,7 +1069,9 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
         <DialogContent className="sm:max-w-5xl w-[95vw] sm:w-[90vw] max-h-[88vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-base font-medium">Case result</DialogTitle>
+            <DialogTitle className="text-base font-medium">
+              Case result
+            </DialogTitle>
           </DialogHeader>
           {open && (
             <div className="space-y-6 text-sm">
@@ -995,7 +1099,11 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
                         )}
                       </div>
                       <div className="rounded-md border border-border bg-card px-4 py-3 leading-relaxed whitespace-pre-wrap min-h-[6rem]">
-                        {open.agent_output ?? <span className="text-muted-foreground italic">no output</span>}
+                        {open.agent_output ?? (
+                          <span className="text-muted-foreground italic">
+                            no output
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="space-y-2">
@@ -1007,8 +1115,8 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
                               open.judge_score >= 4
                                 ? "pass"
                                 : open.judge_score <= 2
-                                ? "destructive"
-                                : "secondary"
+                                  ? "destructive"
+                                  : "secondary"
                             }
                           >
                             score {open.judge_score}
@@ -1016,7 +1124,11 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
                         )}
                       </div>
                       <div className="rounded-md border border-border bg-card px-4 py-3 leading-relaxed whitespace-pre-wrap min-h-[6rem]">
-                        {open.judge_reasoning ?? <span className="text-muted-foreground italic">no reasoning</span>}
+                        {open.judge_reasoning ?? (
+                          <span className="text-muted-foreground italic">
+                            no reasoning
+                          </span>
+                        )}
                       </div>
                       <DimensionChips cr={open} />
                     </div>
@@ -1027,7 +1139,9 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
                       {open.agent_prompt_sent && (
                         <details className="group">
                           <summary className="cursor-pointer text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors list-none flex items-center gap-1.5">
-                            <span className="inline-block transition-transform group-open:rotate-90">›</span>
+                            <span className="inline-block transition-transform group-open:rotate-90">
+                              ›
+                            </span>
                             Show full agent prompt
                           </summary>
                           <pre className="mt-2 rounded bg-muted/40 p-3 text-[11px] whitespace-pre-wrap text-muted-foreground leading-relaxed max-h-[40vh] overflow-y-auto">
@@ -1038,7 +1152,9 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
                       {open.judge_prompt_sent && (
                         <details className="group">
                           <summary className="cursor-pointer text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors list-none flex items-center gap-1.5">
-                            <span className="inline-block transition-transform group-open:rotate-90">›</span>
+                            <span className="inline-block transition-transform group-open:rotate-90">
+                              ›
+                            </span>
                             Show full judge prompt
                           </summary>
                           <pre className="mt-2 rounded bg-muted/40 p-3 text-[11px] whitespace-pre-wrap text-muted-foreground leading-relaxed max-h-[40vh] overflow-y-auto">
@@ -1091,7 +1207,9 @@ function DimensionStrip({ dims }: { dims: Record<string, number> }) {
           const pct = (Math.max(0, Math.min(5, v)) / 5) * 100;
           return (
             <div key={key} className="flex items-center gap-3 text-sm">
-              <span className="w-32 text-muted-foreground capitalize">{label}</span>
+              <span className="w-32 text-muted-foreground capitalize">
+                {label}
+              </span>
               <div className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
                 <div
                   className="h-full rounded-full bg-foreground/80 transition-all duration-500"
@@ -1139,7 +1257,9 @@ function DimensionChips({ cr }: { cr: CaseResult | undefined }) {
             key={key}
             className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 ${tone}`}
           >
-            <span className="uppercase tracking-widest opacity-70">{short}</span>
+            <span className="uppercase tracking-widest opacity-70">
+              {short}
+            </span>
             <span className="tabular-nums">{v}</span>
           </span>
         );
@@ -1158,13 +1278,16 @@ function FailurePatterns({
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: () =>
-      api<FailureCluster[]>(`/api/v1/runs/${runId}/cluster-failures`, { method: "POST" }),
+      api<FailureCluster[]>(`/api/v1/runs/${runId}/cluster-failures`, {
+        method: "POST",
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: detailKey(runId) });
       toast.success("Failure patterns ready");
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Failed to cluster failures";
+      const msg =
+        err instanceof Error ? err.message : "Failed to cluster failures";
       toast.error(msg);
     },
   });
@@ -1189,16 +1312,18 @@ function FailurePatterns({
         </div>
         <div className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground space-y-3">
           <p>
-            Group low-scoring cases into themes (e.g. &ldquo;missing empathy&rdquo;,
-            &ldquo;hallucinated policy&rdquo;) so you can see *why* the agent failed,
-            not just *that* it failed.
+            Group low-scoring cases into themes (e.g. &ldquo;missing
+            empathy&rdquo;, &ldquo;hallucinated policy&rdquo;) so you can see
+            *why* the agent failed, not just *that* it failed.
           </p>
           <Button
             type="button"
             onClick={() => mutation.mutate()}
             disabled={mutation.isPending}
           >
-            {mutation.isPending ? "Analyzing failures…" : "Find failure patterns"}
+            {mutation.isPending
+              ? "Analyzing failures…"
+              : "Find failure patterns"}
           </Button>
         </div>
       </section>

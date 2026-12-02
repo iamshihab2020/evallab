@@ -5,6 +5,7 @@ Revises: 0005_test_set_domain_context
 Create Date: 2026-05-01
 
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa

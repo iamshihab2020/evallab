@@ -1,4 +1,5 @@
 """Tests for export_run_md: render shape + key sections."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -16,7 +17,10 @@ from src.services.manifest import RunConfig, build_manifest
 
 
 def _build_run(
-    *, with_errors: bool = False, with_worst: bool = True, with_manifest: bool = True,
+    *,
+    with_errors: bool = False,
+    with_worst: bool = True,
+    with_manifest: bool = True,
 ) -> RunDetail:
     started = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
     completed = datetime(2026, 5, 1, 12, 3, 30, tzinfo=UTC)
@@ -82,7 +86,9 @@ def _build_run(
                 judge_score=2,
                 judge_reasoning="missed the policy",
             ),
-        ] if with_worst else [],
+        ]
+        if with_worst
+        else [],
     )
 
     test_set_id = uuid4()
@@ -100,9 +106,7 @@ def _build_run(
         test_set_id=test_set_id,
     )
     manifest = (
-        build_manifest(config, agent_version=1, judge_rubric_version=1)
-        if with_manifest
-        else None
+        build_manifest(config, agent_version=1, judge_rubric_version=1) if with_manifest else None
     )
 
     return RunDetail(
@@ -201,8 +205,17 @@ def test_export_includes_the_run_manifest() -> None:
     assert f"**`{run.manifest.config_hash_short}`**" in md
     assert run.manifest.config_hash in md
     # Every hashed field is named, so the export says what the digest covers.
-    for field in ("provider", "model", "temperature", "max_tokens", "agent_version_id",
-                  "judge_provider", "judge_model", "judge_rubric_id", "test_set_id"):
+    for field in (
+        "provider",
+        "model",
+        "temperature",
+        "max_tokens",
+        "agent_version_id",
+        "judge_provider",
+        "judge_model",
+        "judge_rubric_id",
+        "test_set_id",
+    ):
         assert f"| {field} |" in md
 
 

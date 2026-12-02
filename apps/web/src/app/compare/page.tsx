@@ -92,7 +92,11 @@ export default function ComparePage() {
               >
                 <SelectTrigger className="w-full">
                   <SelectValue
-                    placeholder={completed.length === 0 ? "No completed runs" : "Pick run A"}
+                    placeholder={
+                      completed.length === 0
+                        ? "No completed runs"
+                        : "Pick run A"
+                    }
                   />
                 </SelectTrigger>
                 <SelectContent>
@@ -111,7 +115,9 @@ export default function ComparePage() {
               <Label>Run B (variant)</Label>
               <Select value={bId} onValueChange={setBId} disabled={!aId}>
                 <SelectTrigger className="w-full">
-                  <SelectValue placeholder={aId ? "Pick run B" : "Pick run A first"} />
+                  <SelectValue
+                    placeholder={aId ? "Pick run B" : "Pick run A first"}
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   {bOptions.map((r) => (
@@ -201,7 +207,9 @@ function CompareHowItWorks() {
               <span className={`font-mono text-xs ${b.tone}`}>{b.tag}</span>
               <span className="text-sm font-medium">{b.label}</span>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">{b.desc}</p>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {b.desc}
+            </p>
           </div>
         ))}
       </div>
@@ -211,12 +219,19 @@ function CompareHowItWorks() {
 
 function CompareView({ data }: { data: RunCompare }) {
   const [sort, setSort] = useState<SortDir>("none");
-  const [open, setOpen] = useState<{ a: CaseResult; b: CaseResult } | null>(null);
+  const [open, setOpen] = useState<{ a: CaseResult; b: CaseResult } | null>(
+    null,
+  );
 
   const pa = data.run_a.stats?.pass_rate ?? 0;
   const pb = data.run_b.stats?.pass_rate ?? 0;
   const delta = pctDelta(pa, pb);
-  const deltaColor = delta > 0 ? "text-foreground" : delta < 0 ? "text-destructive" : "text-muted-foreground";
+  const deltaColor =
+    delta > 0
+      ? "text-foreground"
+      : delta < 0
+        ? "text-destructive"
+        : "text-muted-foreground";
 
   const aBy = new Map(data.run_a.case_results.map((c) => [c.test_case_id, c]));
   const bBy = new Map(data.run_b.case_results.map((c) => [c.test_case_id, c]));
@@ -225,8 +240,13 @@ function CompareView({ data }: { data: RunCompare }) {
   const rows = sharedIds.map((id) => {
     const a = aBy.get(id)!;
     const b = bBy.get(id)!;
-    const errored = !!(a.error || b.error || a.judge_score == null || b.judge_score == null);
-    const d = !errored ? (b.judge_score! - a.judge_score!) : 0;
+    const errored = !!(
+      a.error ||
+      b.error ||
+      a.judge_score == null ||
+      b.judge_score == null
+    );
+    const d = !errored ? b.judge_score! - a.judge_score! : 0;
     return { id, a, b, errored, delta: d };
   });
 
@@ -239,22 +259,18 @@ function CompareView({ data }: { data: RunCompare }) {
         <p className="eyebrow">Pass-rate delta</p>
         <p className="mt-3 text-3xl sm:text-4xl font-light tracking-tight tabular-nums">
           <span className="text-muted-foreground text-base mr-2">A</span>
-          {toPct(pa)}%
-          <span className="mx-3 text-muted-foreground/40">·</span>
+          {toPct(pa)}%<span className="mx-3 text-muted-foreground/40">·</span>
           <span className="text-muted-foreground text-base mr-2">B</span>
-          {toPct(pb)}%
-          <span className="mx-3 text-muted-foreground/40">·</span>
+          {toPct(pb)}%<span className="mx-3 text-muted-foreground/40">·</span>
           <span className={deltaColor}>
-            Δ {delta > 0 ? "+" : ""}{delta}
+            Δ {delta > 0 ? "+" : ""}
+            {delta}
             <span className="text-muted-foreground text-base ml-1.5">pts</span>
           </span>
         </p>
       </div>
 
-      <SameAgentVersionBanner
-        runA={data.run_a}
-        runB={data.run_b}
-      />
+      <SameAgentVersionBanner runA={data.run_a} runB={data.run_b} />
 
       <ConfigDiffBanner data={data} />
 
@@ -268,8 +284,8 @@ function CompareView({ data }: { data: RunCompare }) {
       </div>
 
       <div className="text-sm text-muted-foreground">
-        {data.cases_improved.length} improved · {data.cases_regressed.length} regressed
-        · {data.cases_unchanged.length} unchanged
+        {data.cases_improved.length} improved · {data.cases_regressed.length}{" "}
+        regressed · {data.cases_unchanged.length} unchanged
         {data.cases_errored.length > 0 && (
           <> · {data.cases_errored.length} errored</>
         )}
@@ -313,10 +329,10 @@ function CompareView({ data }: { data: RunCompare }) {
               const bg = r.errored
                 ? ""
                 : r.delta > 0
-                ? "bg-secondary/40"
-                : r.delta < 0
-                ? "bg-destructive/[0.06]"
-                : "";
+                  ? "bg-secondary/40"
+                  : r.delta < 0
+                    ? "bg-destructive/[0.06]"
+                    : "";
               return (
                 <TableRow
                   key={r.id}
@@ -391,9 +407,9 @@ function ConfigDiffBanner({ data }: { data: RunCompare }) {
     return (
       <div className="rounded-lg border border-border bg-card p-4 text-sm">
         <p>
-          <span className="font-medium">Identical configuration.</span> Both runs
-          hash to <span className="font-mono">{hash}</span>, so any delta below is
-          run-to-run variation rather than a change you made.
+          <span className="font-medium">Identical configuration.</span> Both
+          runs hash to <span className="font-mono">{hash}</span>, so any delta
+          below is run-to-run variation rather than a change you made.
         </p>
       </div>
     );
@@ -403,8 +419,9 @@ function ConfigDiffBanner({ data }: { data: RunCompare }) {
     return (
       <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
         <p>
-          One axis changed: <span className="font-mono text-foreground">{diff[0]}</span>.
-          The delta below is attributable to it.
+          One axis changed:{" "}
+          <span className="font-mono text-foreground">{diff[0]}</span>. The
+          delta below is attributable to it.
         </p>
       </div>
     );
@@ -416,8 +433,9 @@ function ConfigDiffBanner({ data }: { data: RunCompare }) {
         <span className="font-medium text-destructive">
           {diff.length} axes changed at once.
         </span>{" "}
-        <span className="font-mono">{diff.join(", ")}</span>. The delta below cannot
-        be attributed to any single one of them — change one axis per comparison.
+        <span className="font-mono">{diff.join(", ")}</span>. The delta below
+        cannot be attributed to any single one of them — change one axis per
+        comparison.
       </p>
     </div>
   );
@@ -443,13 +461,12 @@ function SameAgentVersionBanner({
   return (
     <div className="rounded-lg border border-foreground/20 bg-foreground/[0.04] p-4 text-sm">
       <p>
-        <span className="font-medium">Same agent, different prompt versions.</span>{" "}
+        <span className="font-medium">
+          Same agent, different prompt versions.
+        </span>{" "}
         Run A ran <span className="font-mono">v{va}</span>, Run B ran{" "}
         <span className="font-mono">v{vb}</span> of{" "}
-        <Link
-          href={`/agents/${runA.agent_id}`}
-          className="lime-underline"
-        >
+        <Link href={`/agents/${runA.agent_id}`} className="lime-underline">
           {runA.agent_name}
         </Link>
         . This is the eval-driven prompt-iteration loop.
@@ -483,25 +500,34 @@ function RunStatsCard({
             {toPct(s.pass_rate)}%
           </div>
           <div className="text-sm text-muted-foreground">
-            avg {s.avg_score.toFixed(2)} · {s.successful_cases}/{s.total_cases} scored
+            avg {s.avg_score.toFixed(2)} · {s.successful_cases}/{s.total_cases}{" "}
+            scored
           </div>
           {s.tokens_total > 0 && (
             <div className="text-xs text-muted-foreground font-mono tabular-nums">
               {compactTokens(s.tokens_total)} tok
-              {s.estimated_cost_usd > 0 ? ` · ~$${s.estimated_cost_usd.toFixed(4)}` : ""}
+              {s.estimated_cost_usd > 0
+                ? ` · ~$${s.estimated_cost_usd.toFixed(4)}`
+                : ""}
             </div>
           )}
           <div className="space-y-1 pt-2">
             {[1, 2, 3, 4, 5].map((i) => {
               const n = s.score_distribution[String(i)] ?? 0;
-              const pct = s.successful_cases > 0 ? (n / s.successful_cases) * 100 : 0;
+              const pct =
+                s.successful_cases > 0 ? (n / s.successful_cases) * 100 : 0;
               return (
                 <div key={i} className="flex items-center gap-2">
                   <span className="w-3 text-xs tabular-nums">{i}</span>
                   <div className="h-2 flex-1 rounded bg-muted overflow-hidden">
-                    <div className="h-full bg-foreground/70" style={{ width: `${pct}%` }} />
+                    <div
+                      className="h-full bg-foreground/70"
+                      style={{ width: `${pct}%` }}
+                    />
                   </div>
-                  <span className="w-6 text-right text-xs tabular-nums">{n}</span>
+                  <span className="w-6 text-right text-xs tabular-nums">
+                    {n}
+                  </span>
                 </div>
               );
             })}
@@ -602,7 +628,9 @@ function CaseSide({ label, cr }: { label: string; cr: CaseResult }) {
         )}
       </div>
       {cr.error ? (
-        <pre className="text-xs text-destructive whitespace-pre-wrap">{cr.error}</pre>
+        <pre className="text-xs text-destructive whitespace-pre-wrap">
+          {cr.error}
+        </pre>
       ) : (
         <>
           <div>
@@ -631,10 +659,9 @@ function DiffExplainer({ aId, bId }: { aId: string; bId: string }) {
   const [insight, setInsight] = useState<CompareInsight | null>(null);
   const mutation = useMutation({
     mutationFn: () =>
-      api<CompareInsight>(
-        `/api/v1/runs/compare/explain?a=${aId}&b=${bId}`,
-        { method: "POST" },
-      ),
+      api<CompareInsight>(`/api/v1/runs/compare/explain?a=${aId}&b=${bId}`, {
+        method: "POST",
+      }),
     onSuccess: (data) => {
       setInsight(data);
       toast.success("Diff explanation ready");
@@ -665,13 +692,13 @@ function DiffExplainer({ aId, bId }: { aId: string; bId: string }) {
             </h3>
             <p className="text-sm text-muted-foreground max-w-xl">
               Send both prompts, summary stats, and the cases that diverged most
-              to the judge model. It returns the behavioral patterns that
-              moved the score — not just the numbers.
+              to the judge model. It returns the behavioral patterns that moved
+              the score — not just the numbers.
             </p>
             <ul className="flex flex-wrap gap-x-5 gap-y-1.5 pt-1 text-[11px] font-mono uppercase tracking-widest text-muted-foreground">
               <li className="flex items-center gap-1.5">
-                <span className="h-1 w-1 rounded-full bg-foreground/60" />
-                1 LLM call
+                <span className="h-1 w-1 rounded-full bg-foreground/60" />1 LLM
+                call
               </li>
               <li className="flex items-center gap-1.5">
                 <span className="h-1 w-1 rounded-full bg-foreground/60" />

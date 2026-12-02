@@ -52,7 +52,10 @@ export function QuotaMeter() {
     >
       <span className="relative inline-block h-1 w-12 overflow-hidden rounded-full bg-secondary">
         <span
-          className={cn("absolute inset-y-0 left-0 rounded-full transition-all", fillTone)}
+          className={cn(
+            "absolute inset-y-0 left-0 rounded-full transition-all",
+            fillTone,
+          )}
           style={{ width: `${pct * 100}%` }}
         />
       </span>

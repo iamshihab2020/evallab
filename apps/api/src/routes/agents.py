@@ -44,11 +44,7 @@ def _make_version(agent: Agent, version: int) -> AgentVersion:
 
 @router.get("", response_model=list[AgentRead])
 async def list_agents(db: AsyncSession = Depends(get_db)) -> list[AgentRead]:
-    stmt = (
-        select(Agent)
-        .options(selectinload(Agent.versions))
-        .order_by(Agent.created_at.desc())
-    )
+    stmt = select(Agent).options(selectinload(Agent.versions)).order_by(Agent.created_at.desc())
     result = await db.execute(stmt)
     return [_agent_to_read(a) for a in result.scalars().all()]
 
@@ -149,9 +145,7 @@ async def delete_agent(agent_id: UUID, db: AsyncSession = Depends(get_db)) -> No
     agent = await db.get(Agent, agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
-    run_count = await db.scalar(
-        select(func.count(Run.id)).where(Run.agent_id == agent_id)
-    )
+    run_count = await db.scalar(select(func.count(Run.id)).where(Run.agent_id == agent_id))
     if run_count and run_count > 0:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

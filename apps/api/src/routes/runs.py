@@ -1,4 +1,5 @@
 """Runs endpoints: start, list, detail, delete."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -102,7 +103,8 @@ async def start_run(
         )
         if rubric is None:
             raise HTTPException(
-                500, "No judge rubric found; run `alembic upgrade head` to seed version 1.",
+                500,
+                "No judge rubric found; run `alembic upgrade head` to seed version 1.",
             )
 
     # The manifest is computed here, not in the runner: it describes what was
@@ -359,7 +361,8 @@ async def compare_runs(
     config_diff: list[str] = []
     if run_a.manifest is not None and run_b.manifest is not None:
         config_diff = diff_config(
-            config_from_manifest(run_a.manifest), config_from_manifest(run_b.manifest),
+            config_from_manifest(run_a.manifest),
+            config_from_manifest(run_b.manifest),
         )
 
     return RunCompare(
@@ -515,10 +518,12 @@ async def explain_compare(
             regressed_pairs.append((ca, cb))
 
     improved_pairs.sort(
-        key=lambda p: (p[1].judge_score or 0) - (p[0].judge_score or 0), reverse=True,
+        key=lambda p: (p[1].judge_score or 0) - (p[0].judge_score or 0),
+        reverse=True,
     )
     regressed_pairs.sort(
-        key=lambda p: (p[0].judge_score or 0) - (p[1].judge_score or 0), reverse=True,
+        key=lambda p: (p[0].judge_score or 0) - (p[1].judge_score or 0),
+        reverse=True,
     )
 
     stats_a = compute_stats(by_run.get(a, []))

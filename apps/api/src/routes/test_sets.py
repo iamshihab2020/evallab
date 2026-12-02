@@ -46,9 +46,7 @@ async def list_test_sets(db: AsyncSession = Depends(get_db)) -> list[TestSetRead
 
 
 @router.post("", response_model=TestSetRead, status_code=status.HTTP_201_CREATED)
-async def create_test_set(
-    body: TestSetCreate, db: AsyncSession = Depends(get_db)
-) -> TestSetRead:
+async def create_test_set(body: TestSetCreate, db: AsyncSession = Depends(get_db)) -> TestSetRead:
     ts = TestSet(
         name=body.name,
         description=body.description,
@@ -61,14 +59,8 @@ async def create_test_set(
 
 
 @router.get("/{test_set_id}", response_model=TestSetDetail)
-async def get_test_set(
-    test_set_id: UUID, db: AsyncSession = Depends(get_db)
-) -> TestSetDetail:
-    stmt = (
-        select(TestSet)
-        .options(selectinload(TestSet.cases))
-        .where(TestSet.id == test_set_id)
-    )
+async def get_test_set(test_set_id: UUID, db: AsyncSession = Depends(get_db)) -> TestSetDetail:
+    stmt = select(TestSet).options(selectinload(TestSet.cases)).where(TestSet.id == test_set_id)
     ts = (await db.execute(stmt)).scalar_one_or_none()
     if ts is None:
         raise HTTPException(status_code=404, detail="Test set not found")
@@ -108,9 +100,7 @@ async def update_test_set(
 
 
 @router.delete("/{test_set_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_test_set(
-    test_set_id: UUID, db: AsyncSession = Depends(get_db)
-) -> None:
+async def delete_test_set(test_set_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     ts = await db.get(TestSet, test_set_id)
     if ts is None:
         raise HTTPException(status_code=404, detail="Test set not found")

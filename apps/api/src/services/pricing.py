@@ -5,6 +5,7 @@ something even when actually running on Groq's free tier (where the bill is
 $0). Unknown models silently return 0.0 — the run still works; the UI just
 shows ``~$0.00`` and the user knows it's an unmapped model.
 """
+
 from __future__ import annotations
 
 # (input_usd_per_million, output_usd_per_million), from Groq's models page

@@ -22,12 +22,10 @@ const labButton = cva(
           "bg-secondary text-secondary-foreground border border-transparent hover:bg-muted rounded-md",
         ghost:
           "bg-transparent text-muted-foreground hover:text-foreground hover:bg-secondary border border-transparent rounded-md",
-        link:
-          "bg-transparent text-foreground border-0 px-0 py-0 hover:underline underline-offset-4",
+        link: "bg-transparent text-foreground border-0 px-0 py-0 hover:underline underline-offset-4",
         destructive:
           "bg-transparent text-destructive border border-destructive/40 hover:bg-destructive hover:text-white rounded-md",
-        mono:
-          "bg-transparent text-muted-foreground border border-border font-mono text-xs hover:text-foreground hover:bg-secondary rounded-md",
+        mono: "bg-transparent text-muted-foreground border border-border font-mono text-xs hover:text-foreground hover:bg-secondary rounded-md",
       },
       size: {
         sm: "h-8 px-3 text-xs",
@@ -50,7 +48,10 @@ export type LabButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
   };
 
 export const Button = forwardRef<HTMLButtonElement, LabButtonProps>(
-  ({ className, variant, size, asChild, loading, children, disabled, ...rest }, ref) => {
+  (
+    { className, variant, size, asChild, loading, children, disabled, ...rest },
+    ref,
+  ) => {
     const Comp = asChild ? Slot.Root : "button";
     const content = loading ? (
       <>

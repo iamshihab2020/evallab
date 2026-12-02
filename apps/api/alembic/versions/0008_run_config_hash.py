@@ -5,6 +5,7 @@ Revises: 0007_judge_rubrics
 Create Date: 2026-08-25
 
 """
+
 import hashlib
 from collections.abc import Sequence
 
@@ -57,9 +58,10 @@ def upgrade() -> None:
     op.add_column("runs", sa.Column("config_hash", sa.String(), nullable=True))
 
     conn = op.get_bind()
-    rows = conn.execute(
-        sa.text(
-            """
+    rows = (
+        conn.execute(
+            sa.text(
+                """
             SELECT r.id,
                    r.test_set_id,
                    r.agent_version_id,
@@ -72,8 +74,11 @@ def upgrade() -> None:
             JOIN agents a ON a.id = r.agent_id
             LEFT JOIN agent_versions av ON av.id = r.agent_version_id
             """,
-        ),
-    ).mappings().all()
+            ),
+        )
+        .mappings()
+        .all()
+    )
 
     # A run whose agent_version_id is NULL predates version pinning (revision 0004),
     # so its exact prompt snapshot is unrecoverable. It is hashed with the agent's

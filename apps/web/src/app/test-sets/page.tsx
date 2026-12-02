@@ -27,7 +27,9 @@ export default function TestSetsPage() {
     mutationFn: () =>
       api<SeedLoadResult>("/api/v1/seeds/sms-support-v1", { method: "POST" }),
     onSuccess: (r) => {
-      toast.success(r.already_loaded ? "Seed data already loaded" : "Seed data loaded");
+      toast.success(
+        r.already_loaded ? "Seed data already loaded" : "Seed data loaded",
+      );
       queryClient.invalidateQueries({ queryKey: ["test-sets"] });
       queryClient.invalidateQueries({ queryKey: ["agents"] });
     },
@@ -51,7 +53,9 @@ export default function TestSetsPage() {
       {isLoading ? (
         <p className="text-sm text-muted-foreground font-mono">Loading…</p>
       ) : error ? (
-        <p className="text-sm text-destructive">Failed to load: {error.message}</p>
+        <p className="text-sm text-destructive">
+          Failed to load: {error.message}
+        </p>
       ) : data && data.length === 0 ? (
         <EmptyState
           eyebrow="Empty"
@@ -76,7 +80,10 @@ export default function TestSetsPage() {
         <>
           <StatStrip
             items={[
-              { label: data && data.length === 1 ? "test set" : "test sets", value: data?.length ?? 0 },
+              {
+                label: data && data.length === 1 ? "test set" : "test sets",
+                value: data?.length ?? 0,
+              },
               { label: "total cases", value: totalCases },
             ]}
           />

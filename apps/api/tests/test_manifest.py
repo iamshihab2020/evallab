@@ -6,6 +6,7 @@ one, or changing how a value is stringified all change every hash in the
 database — and would silently make historical runs look incomparable to new
 ones. That is exactly the failure the hash exists to prevent, so it is pinned.
 """
+
 from __future__ import annotations
 
 import ast

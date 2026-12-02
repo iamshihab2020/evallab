@@ -81,7 +81,10 @@ export default function TestSetDetailPage() {
         back={{ href: "/test-sets", label: "Test sets" }}
         eyebrow={
           <>
-            <Link href="/test-sets" className="hover:text-foreground transition-colors">
+            <Link
+              href="/test-sets"
+              className="hover:text-foreground transition-colors"
+            >
               Test sets
             </Link>
             <span className="mx-1.5 opacity-40">/</span>
@@ -89,7 +92,10 @@ export default function TestSetDetailPage() {
           </>
         }
         title={data.name}
-        blurb={data.description ?? `Created ${formatDateTime(data.created_at)} · edited ${formatDateTime(data.updated_at)}`}
+        blurb={
+          data.description ??
+          `Created ${formatDateTime(data.created_at)} · edited ${formatDateTime(data.updated_at)}`
+        }
         action={
           <div className="flex shrink-0 gap-2">
             <EditTestSetDialog testSet={data} />
@@ -101,15 +107,15 @@ export default function TestSetDetailPage() {
         }
       />
       <div className="space-y-6">
-      {data.domain_context && (
-        <div className="rounded-lg border border-border bg-card p-5 space-y-2 fade-up">
-          <p className="eyebrow-muted">Domain context</p>
-          <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
-            {data.domain_context}
-          </p>
-        </div>
-      )}
-      <CasesView testSetId={id} testSetName={data.name} cases={data.cases} />
+        {data.domain_context && (
+          <div className="rounded-lg border border-border bg-card p-5 space-y-2 fade-up">
+            <p className="eyebrow-muted">Domain context</p>
+            <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
+              {data.domain_context}
+            </p>
+          </div>
+        )}
+        <CasesView testSetId={id} testSetName={data.name} cases={data.cases} />
       </div>
     </div>
   );
@@ -151,7 +157,10 @@ function CasesView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    const slug = testSetName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const slug = testSetName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
     a.download = `${slug || "test-set"}-cases.csv`;
     document.body.appendChild(a);
     a.click();
@@ -232,11 +241,21 @@ function CasesView({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-12 font-mono text-[10px] uppercase tracking-widest">#</TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-widest">Input</TableHead>
-                <TableHead className="w-32 font-mono text-[10px] uppercase tracking-widest">Category</TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-widest">Expected behavior</TableHead>
-                <TableHead className="w-28 text-right font-mono text-[10px] uppercase tracking-widest">Actions</TableHead>
+                <TableHead className="w-12 font-mono text-[10px] uppercase tracking-widest">
+                  #
+                </TableHead>
+                <TableHead className="font-mono text-[10px] uppercase tracking-widest">
+                  Input
+                </TableHead>
+                <TableHead className="w-32 font-mono text-[10px] uppercase tracking-widest">
+                  Category
+                </TableHead>
+                <TableHead className="font-mono text-[10px] uppercase tracking-widest">
+                  Expected behavior
+                </TableHead>
+                <TableHead className="w-28 text-right font-mono text-[10px] uppercase tracking-widest">
+                  Actions
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -349,7 +368,11 @@ function EditTestSetDialog({ testSet }: { testSet: TestSetDetail }) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="edit-description">Description</Label>
-            <Textarea id="edit-description" rows={3} {...register("description")} />
+            <Textarea
+              id="edit-description"
+              rows={3}
+              {...register("description")}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="edit-domain-context">Domain context</Label>
@@ -393,15 +416,19 @@ function DeleteTestSetDialog({
         <DialogHeader>
           <DialogTitle>Delete test set?</DialogTitle>
           <DialogDescription>
-            This permanently removes the test set and all its cases. Existing runs
-            that reference this test set will keep their snapshotted data.
+            This permanently removes the test set and all its cases. Existing
+            runs that reference this test set will keep their snapshotted data.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="ghost" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button variant="destructive" onClick={onConfirm} disabled={isPending}>
+          <Button
+            variant="destructive"
+            onClick={onConfirm}
+            disabled={isPending}
+          >
             {isPending ? "Deleting…" : "Delete"}
           </Button>
         </DialogFooter>
@@ -680,10 +707,10 @@ function UploadCsvDialog({ testSetId }: { testSetId: string }) {
     mutationFn: async (f: File) => {
       const fd = new FormData();
       fd.append("file", f);
-      return api<CSVUploadResult>(
-        `/api/v1/test-sets/${testSetId}/cases/bulk`,
-        { method: "POST", body: fd },
-      );
+      return api<CSVUploadResult>(`/api/v1/test-sets/${testSetId}/cases/bulk`, {
+        method: "POST",
+        body: fd,
+      });
     },
     onSuccess: (result) => {
       if (result.errors.length > 0) {
@@ -698,8 +725,7 @@ function UploadCsvDialog({ testSetId }: { testSetId: string }) {
       }
     },
     onError: (e) => {
-      const msg =
-        e instanceof ApiError ? `${e.status}: ${e.body}` : e.message;
+      const msg = e instanceof ApiError ? `${e.status}: ${e.body}` : e.message;
       toast.error(msg);
     },
   });
@@ -721,8 +747,8 @@ function UploadCsvDialog({ testSetId }: { testSetId: string }) {
           <DialogDescription>
             Header row required: <code>input,category,expected_behavior</code>{" "}
             (any order). Empty <code>category</code> allowed; empty{" "}
-            <code>input</code> or <code>expected_behavior</code> rejects the whole
-            upload — fix the file and retry.
+            <code>input</code> or <code>expected_behavior</code> rejects the
+            whole upload — fix the file and retry.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

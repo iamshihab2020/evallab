@@ -12,11 +12,15 @@ import { WakeUpBanner } from "@/components/wake-up-banner";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
+});
 
 export const metadata: Metadata = {
   title: "EvalLab — measure what your prompts actually do",
-  description: "Systematic LLM evaluation. Test sets · agents · runs · compare.",
+  description:
+    "Systematic LLM evaluation. Test sets · agents · runs · compare.",
 };
 
 export default function RootLayout({

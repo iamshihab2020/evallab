@@ -1,4 +1,5 @@
 """Explain why two runs (same test set, different agents/prompts) diverged."""
+
 from __future__ import annotations
 
 import logging
@@ -39,7 +40,8 @@ Rules:
 def build_diff_system(domain_context: str | None) -> str:
     """Inject the optional DOMAIN CONTEXT block into the diff system prompt."""
     return DIFF_SYSTEM_TEMPLATE.replace(
-        "__DOMAIN_CONTEXT_BLOCK__", domain_context_block(domain_context),
+        "__DOMAIN_CONTEXT_BLOCK__",
+        domain_context_block(domain_context),
     )
 
 

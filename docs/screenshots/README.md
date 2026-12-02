@@ -20,6 +20,7 @@ out the `![...]` lines in the root README.
 ## The five shots
 
 ### `01-run-dashboard.png`
+
 **Page:** `/runs/<id>` for a completed run.
 **Must show:** the big pass-rate number, the KPI grid (Avg · Scored · Errored · Cost), the
 "cases at a glance" dot grid, and the four-dimension strip. Scroll so the score distribution
@@ -27,6 +28,7 @@ and per-category breakdown are visible too if they fit — this is the hero imag
 look dense and instrumented.
 
 ### `02-run-comparison.png`
+
 **Page:** `/compare` with two completed runs on the same test set selected.
 **Must show:** the pass-rate delta at the top, both run stat cards (with the `v1` / `v2`
 version badges visible — that's the prompt-versioning story in one glance), and enough of the
@@ -34,6 +36,7 @@ per-case diff table to see green improvements and red regressions side by side.
 **Bonus:** click "Explain the difference" first so the LLM-written summary is in frame.
 
 ### `03-failure-clustering.png`
+
 **Page:** `/runs/<id>`, scrolled to "Failure patterns".
 **Must show:** at least two clusters with their theme + summary expanded. Pick a run with real
 failures — the Pedantic code reviewer or the Mental Health set will give you low scores to
@@ -41,6 +44,7 @@ cluster. A screenshot showing one cluster called "Tone issues" undersells it; yo
 specific ones like "Hallucinated policy details".
 
 ### `04-calibration.png`
+
 **Page:** `/runs/<id>/calibrate`.
 **Must show:** the κ value with its interpretation band, percent agreement, and the full
 5×5 confusion matrix. **Hand-score at least 8–10 cases first** — with fewer, κ is unstable or
@@ -48,6 +52,7 @@ specific ones like "Hallucinated policy details".
 Deliberately disagree with the judge on 2–3 of them so the matrix has visible off-diagonal cells.
 
 ### `05-tokens-cost.png`
+
 **Page:** `/runs/<id>`, plus the nav.
 **Must show:** the Cost KPI cell (hover it so the token tooltip is visible if your capture tool
 allows) **and** the quota-meter pill in the nav bar. If you can't get both in one frame, capture

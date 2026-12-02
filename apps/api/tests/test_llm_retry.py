@@ -3,6 +3,7 @@
 The client is faked rather than mocked at the HTTP layer — the behaviour under
 test is the retry loop in ``src/services/llm.py``, not the OpenAI SDK.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
@@ -98,8 +99,10 @@ async def _call(client: Any, sleeps: list[float]) -> tuple[str, int, llm_mod.Usa
     async def fake_sleep(seconds: float) -> None:
         sleeps.append(seconds)
 
-    with patch.object(llm_mod, "_get_client", lambda: client), \
-         patch("src.services.llm.asyncio.sleep", fake_sleep):
+    with (
+        patch.object(llm_mod, "_get_client", lambda: client),
+        patch("src.services.llm.asyncio.sleep", fake_sleep),
+    ):
         return await llm_mod.call_llm(model="m", system="s", user="u")
 
 

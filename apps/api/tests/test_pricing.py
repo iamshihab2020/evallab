@@ -1,4 +1,5 @@
 """Verify pricing.estimate_cost lookup."""
+
 from src.services.pricing import RATES_PER_M_TOKENS, estimate_cost
 
 

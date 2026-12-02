@@ -1,4 +1,5 @@
 """Verify the RateLimiter blocks the 4th acquire when rpm=3."""
+
 from __future__ import annotations
 
 import asyncio
@@ -25,8 +26,10 @@ async def test_rate_limiter_blocks_fourth_acquire() -> None:
         sleeps.append(s)
         fake_now[0] += s
 
-    with patch("src.services.llm.time.monotonic", fake_monotonic), \
-         patch("src.services.llm.asyncio.sleep", fake_sleep):
+    with (
+        patch("src.services.llm.time.monotonic", fake_monotonic),
+        patch("src.services.llm.asyncio.sleep", fake_sleep),
+    ):
         await rl.acquire()  # t=0
         await rl.acquire()  # t=0
         await rl.acquire()  # t=0

@@ -81,7 +81,8 @@ export function Tour() {
             <div className="p-6 space-y-5">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs text-muted-foreground">
-                  {String(step + 1).padStart(2, "0")} / {String(STEPS.length).padStart(2, "0")}
+                  {String(step + 1).padStart(2, "0")} /{" "}
+                  {String(STEPS.length).padStart(2, "0")}
                 </span>
                 <button
                   onClick={() => close()}
@@ -91,8 +92,12 @@ export function Tour() {
                 </button>
               </div>
               <div className="space-y-2">
-                <h2 className="text-xl font-medium tracking-tight">{current.title}</h2>
-                <p className="text-sm text-muted-foreground leading-relaxed">{current.body}</p>
+                <h2 className="text-xl font-medium tracking-tight">
+                  {current.title}
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {current.body}
+                </p>
               </div>
               <div className="flex items-center gap-1 pt-1">
                 {STEPS.map((_, i) => (

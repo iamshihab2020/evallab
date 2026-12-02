@@ -6,6 +6,7 @@ against the exact rubric version it pinned. Version 1's text — a verbatim copy
 the constant that used to live here — is seeded by alembic revision
 ``0007_judge_rubrics``.
 """
+
 from __future__ import annotations
 
 from .llm import Usage, call_llm_json, domain_context_block
@@ -28,7 +29,8 @@ EXPECTED BEHAVIOR (what a good response should do):
 def build_judge_system(domain_context: str | None, template: str) -> str:
     """Inject the optional DOMAIN CONTEXT block into a rubric's system template."""
     return template.replace(
-        "__DOMAIN_CONTEXT_BLOCK__", domain_context_block(domain_context),
+        "__DOMAIN_CONTEXT_BLOCK__",
+        domain_context_block(domain_context),
     )
 
 
@@ -66,7 +68,9 @@ async def judge_response(
     """
     system = build_judge_system(domain_context, judge_template)
     user = JUDGE_USER_TEMPLATE.format(
-        input=input, agent_output=agent_output, expected_behavior=expected_behavior,
+        input=input,
+        agent_output=agent_output,
+        expected_behavior=expected_behavior,
     )
     full_prompt = f"SYSTEM:\n{system}\n\nUSER:\n{user}"
 

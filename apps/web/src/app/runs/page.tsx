@@ -49,7 +49,9 @@ export default function RunsPage() {
       {isLoading ? (
         <p className="text-sm text-muted-foreground font-mono">Loading…</p>
       ) : error ? (
-        <p className="text-sm text-destructive">Failed to load: {error.message}</p>
+        <p className="text-sm text-destructive">
+          Failed to load: {error.message}
+        </p>
       ) : data && data.length === 0 ? (
         <EmptyState
           eyebrow="No runs"
@@ -69,7 +71,8 @@ export default function RunsPage() {
               { label: "completed", value: completed.length },
               {
                 label: "avg pass",
-                value: avgPass !== null ? `${(avgPass * 100).toFixed(0)}%` : "—",
+                value:
+                  avgPass !== null ? `${(avgPass * 100).toFixed(0)}%` : "—",
               },
             ]}
           />
@@ -91,9 +94,13 @@ export default function RunsPage() {
                       </span>
                     </div>
                     <div className="mt-1.5 flex items-center gap-3">
-                      <Badge variant={statusVariant(r.status)}>{r.status}</Badge>
+                      <Badge variant={statusVariant(r.status)}>
+                        {r.status}
+                      </Badge>
                       {r.errored_cases > 0 && (
-                        <Badge variant="destructive">{r.errored_cases} errored</Badge>
+                        <Badge variant="destructive">
+                          {r.errored_cases} errored
+                        </Badge>
                       )}
                       <span className="text-xs text-muted-foreground font-mono">
                         {formatDateTime(r.started_at)}

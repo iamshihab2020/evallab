@@ -1,4 +1,5 @@
 """Run executor: orchestrates one full eval run with concurrency + per-case error isolation."""
+
 from __future__ import annotations
 
 import asyncio
@@ -65,9 +66,7 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
             agent_temp = version.temperature
             agent_max_tokens = version.max_tokens
             domain_context = test_set.domain_context
-            case_payloads = [
-                (c.id, c.input, c.expected_behavior) for c in cases
-            ]
+            case_payloads = [(c.id, c.input, c.expected_behavior) for c in cases]
 
         semaphore = asyncio.Semaphore(MAX_CONCURRENT_CASES)
 

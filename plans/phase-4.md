@@ -17,7 +17,7 @@ User picks (test set, agent), clicks Run, watches a progress bar tick to complet
   - `CaseResultRead` (full SPEC fields incl. `agent_prompt_sent`, `judge_prompt_sent`)
   - `RunStats` (pass_rate, avg_score, score_distribution, per_category, worst_cases, total/successful/errored counts)
   - `RunDetail` (everything + `case_results: list[CaseResultRead]`, `stats: RunStats | None`)
-  - `RunListItem` (lighter read model for list page: id, test_set_name, agent_name, status, started_at, pass_rate, errored_cases). *SPEC's "list" description is loose; this shape is our extension to support the runs list UI.*
+  - `RunListItem` (lighter read model for list page: id, test_set_name, agent_name, status, started_at, pass_rate, errored_cases). _SPEC's "list" description is loose; this shape is our extension to support the runs list UI._
 
 ### 4.2 — Stats service
 
@@ -59,6 +59,7 @@ User picks (test set, agent), clicks Run, watches a progress bar tick to complet
 - **BackgroundTasks limitation:** ties run lifetime to the FastAPI worker. If Render restarts mid-run, the run gets stuck in `running`. Acceptable for v1 (SPEC §"How I'd evolve" calls out moving to a job queue). Add a startup hook that flips orphaned `running` runs to `failed` with `error="Server restarted mid-run"` so stale records self-heal.
 
 **Verify:**
+
 - POST → returns `pending` run within ~50ms.
 - Poll GET → `running` with growing `completed_cases`.
 - After ~2–3 min → `completed` with stats.
@@ -72,7 +73,7 @@ User picks (test set, agent), clicks Run, watches a progress bar tick to complet
   - Agent `Select` (fetches `/agents`).
   - Judge model `Select` — single option default `llama-3.3-70b-versatile`.
   - Big "Run" `Button` — POST `/runs`, on success router.push(`/runs/${id}`).
-  - Show estimated wall-clock: *"~{cases * 2 / 28 * 60}s"*. Honest about the rate limit.
+  - Show estimated wall-clock: _"~{cases * 2 / 28 * 60}s"_. Honest about the rate limit.
 
 **Verify:** form starts a run and lands on the detail page within a second.
 

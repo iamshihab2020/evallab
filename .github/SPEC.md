@@ -9,13 +9,15 @@
 ## How to use this spec
 
 **For the human (Shihab):**
+
 1. Create an empty GitHub repo called `evallab`
 2. Clone it locally
 3. Open Claude Code in that folder
 4. Save this file as `SPEC.md` in the repo root before starting
-5. Tell Claude Code: *"Read `SPEC.md` and implement Stage 1 only. Confirm with me before moving to each next stage."*
+5. Tell Claude Code: _"Read `SPEC.md` and implement Stage 1 only. Confirm with me before moving to each next stage."_
 
 **For Claude Code:**
+
 - Build in stages. Don't try to ship everything at once.
 - After each stage, confirm with the human and wait for them to test before moving on.
 - If something in the spec is ambiguous, ask rather than guessing.
@@ -41,20 +43,20 @@ That's the whole product. No auth, no users, no multi-tenant. One person uses it
 
 ## Stack (chosen, do not deviate)
 
-| Layer | Choice |
-|---|---|
-| Frontend | Next.js 15 (App Router) + TypeScript + TailwindCSS + shadcn/ui |
-| Backend | FastAPI (Python 3.11+) with `uv` for package management |
-| Database | PostgreSQL (Neon for production, local Postgres or SQLite for dev) |
-| ORM | SQLAlchemy 2.0 + Alembic for migrations |
-| LLM provider | Groq API (free tier, no credit card) |
-| Default model | `llama-3.3-70b-versatile` (for both agent-under-test and judge) |
-| Frontend hosting | Vercel |
-| Backend hosting | Render free tier |
-| Database hosting | Neon free tier |
-| State management | TanStack Query (React Query v5) |
-| Forms | React Hook Form + Zod |
-| Icons | Lucide React |
+| Layer            | Choice                                                             |
+| ---------------- | ------------------------------------------------------------------ |
+| Frontend         | Next.js 15 (App Router) + TypeScript + TailwindCSS + shadcn/ui     |
+| Backend          | FastAPI (Python 3.11+) with `uv` for package management            |
+| Database         | PostgreSQL (Neon for production, local Postgres or SQLite for dev) |
+| ORM              | SQLAlchemy 2.0 + Alembic for migrations                            |
+| LLM provider     | Groq API (free tier, no credit card)                               |
+| Default model    | `llama-3.3-70b-versatile` (for both agent-under-test and judge)    |
+| Frontend hosting | Vercel                                                             |
+| Backend hosting  | Render free tier                                                   |
+| Database hosting | Neon free tier                                                     |
+| State management | TanStack Query (React Query v5)                                    |
+| Forms            | React Hook Form + Zod                                              |
+| Icons            | Lucide React                                                       |
 
 **Auth model:** No user accounts. If `EVALLAB_API_KEY` env var is set on the backend, every request must send `X-API-Key: <key>` header. If unset, no auth check (local dev). Frontend reads the key from `NEXT_PUBLIC_API_KEY` and includes it in every API call.
 
@@ -67,6 +69,7 @@ These constraints shape the architecture. Don't fight them.
 ### Groq free tier limits (as of 2026)
 
 For `llama-3.3-70b-versatile`:
+
 - **30 requests per minute (RPM)** — this is the tightest constraint
 - **6,000 tokens per minute (TPM)**
 - **1,000 requests per day (RPD)**
@@ -75,8 +78,9 @@ For `llama-3.3-70b-versatile`:
 - Response headers `x-ratelimit-remaining-requests` and `x-ratelimit-remaining-tokens` available
 
 **What this means for EvalLab:**
+
 - A 30-case run = 30 agent calls + 30 judge calls = 60 calls
-- At 30 RPM max, a run takes a *minimum* of 2 minutes if perfectly paced
+- At 30 RPM max, a run takes a _minimum_ of 2 minutes if perfectly paced
 - A daily cap of 1,000 requests = ~16 full 30-case runs per day. Plenty for one user, fine for a portfolio piece.
 
 **The runner must respect 30 RPM with a token-bucket rate limiter, AND retry on 429 with exponential backoff as a safety net.** See `services/llm.py` and `services/runner.py` below.
@@ -88,6 +92,7 @@ For `llama-3.3-70b-versatile`:
 - The first API call after a cold start will hang during this window
 
 **What this means for EvalLab:**
+
 - The frontend must handle cold starts gracefully. See "Cold-start UX" in the frontend section.
 - The first user interaction on the deployed URL fires `/health` immediately to begin warming the backend.
 
@@ -183,67 +188,72 @@ SQLAlchemy 2.0 declarative + Alembic. Use `timestamptz` (PostgreSQL `TIMESTAMP W
 **Why UUIDs:** primary keys are UUID v4. URLs aren't enumerable (recruiters can't guess `/runs/2`), and future "share a run publicly" features become safe by default.
 
 ### `test_sets`
-| Column | Type | Notes |
-|---|---|---|
-| id | UUID PK | Default `uuid_generate_v4()` |
-| name | str(255) | "SMS Customer Support v1" |
-| description | text, nullable | |
-| created_at | timestamptz | Default now() |
-| updated_at | timestamptz | Default now() |
+
+| Column      | Type           | Notes                        |
+| ----------- | -------------- | ---------------------------- |
+| id          | UUID PK        | Default `uuid_generate_v4()` |
+| name        | str(255)       | "SMS Customer Support v1"    |
+| description | text, nullable |                              |
+| created_at  | timestamptz    | Default now()                |
+| updated_at  | timestamptz    | Default now()                |
 
 ### `test_cases`
-| Column | Type | Notes |
-|---|---|---|
-| id | UUID PK | |
-| test_set_id | FK → test_sets.id | Cascade delete |
-| input | text | Customer message / prompt input |
-| category | str(64), nullable | "refund", "complaint", "qa", etc. |
-| expected_behavior | text | What a good response should look like |
-| position | int | Display order; auto-assign on insert |
-| created_at | timestamptz | |
+
+| Column            | Type              | Notes                                 |
+| ----------------- | ----------------- | ------------------------------------- |
+| id                | UUID PK           |                                       |
+| test_set_id       | FK → test_sets.id | Cascade delete                        |
+| input             | text              | Customer message / prompt input       |
+| category          | str(64), nullable | "refund", "complaint", "qa", etc.     |
+| expected_behavior | text              | What a good response should look like |
+| position          | int               | Display order; auto-assign on insert  |
+| created_at        | timestamptz       |                                       |
 
 ### `agents`
-| Column | Type | Notes |
-|---|---|---|
-| id | UUID PK | |
-| name | str(255) | |
-| system_prompt | text | |
-| model | str(64) | Default "llama-3.3-70b-versatile" |
-| temperature | float | Default 0.7 |
-| max_tokens | int | Default 512 |
-| created_at | timestamptz | |
-| updated_at | timestamptz | |
+
+| Column        | Type        | Notes                             |
+| ------------- | ----------- | --------------------------------- |
+| id            | UUID PK     |                                   |
+| name          | str(255)    |                                   |
+| system_prompt | text        |                                   |
+| model         | str(64)     | Default "llama-3.3-70b-versatile" |
+| temperature   | float       | Default 0.7                       |
+| max_tokens    | int         | Default 512                       |
+| created_at    | timestamptz |                                   |
+| updated_at    | timestamptz |                                   |
 
 ### `runs`
-| Column | Type | Notes |
-|---|---|---|
-| id | UUID PK | |
-| test_set_id | FK | |
-| agent_id | FK | |
-| judge_model | str(64) | Default "llama-3.3-70b-versatile" |
-| status | str(16) | `pending`, `running`, `completed`, `failed` |
-| started_at | timestamptz | |
-| completed_at | timestamptz, nullable | |
-| total_cases | int | Snapshotted at run-start |
-| completed_cases | int | Default 0 |
-| errored_cases | int | Default 0 |
-| error | text, nullable | Run-level error if status='failed' |
+
+| Column          | Type                  | Notes                                       |
+| --------------- | --------------------- | ------------------------------------------- |
+| id              | UUID PK               |                                             |
+| test_set_id     | FK                    |                                             |
+| agent_id        | FK                    |                                             |
+| judge_model     | str(64)               | Default "llama-3.3-70b-versatile"           |
+| status          | str(16)               | `pending`, `running`, `completed`, `failed` |
+| started_at      | timestamptz           |                                             |
+| completed_at    | timestamptz, nullable |                                             |
+| total_cases     | int                   | Snapshotted at run-start                    |
+| completed_cases | int                   | Default 0                                   |
+| errored_cases   | int                   | Default 0                                   |
+| error           | text, nullable        | Run-level error if status='failed'          |
 
 ### `case_results`
-| Column | Type | Notes |
-|---|---|---|
-| id | UUID PK | |
-| run_id | FK | Cascade delete |
-| test_case_id | FK | |
+
+| Column            | Type           | Notes                             |
+| ----------------- | -------------- | --------------------------------- |
+| id                | UUID PK        |                                   |
+| run_id            | FK             | Cascade delete                    |
+| test_case_id      | FK             |                                   |
 | agent_prompt_sent | text, nullable | **Full prompt sent to the agent** |
-| agent_output | text, nullable | |
-| agent_latency_ms | int, nullable | |
+| agent_output      | text, nullable |                                   |
+| agent_latency_ms  | int, nullable  |                                   |
 | judge_prompt_sent | text, nullable | **Full prompt sent to the judge** |
-| judge_score | int, nullable | 1–5 |
-| judge_reasoning | text, nullable | |
-| judge_latency_ms | int, nullable | |
-| error | text, nullable | If anything failed for this case |
-| created_at | timestamptz | |
+| judge_score       | int, nullable  | 1–5                               |
+| judge_reasoning   | text, nullable |                                   |
+| judge_latency_ms  | int, nullable  |                                   |
+| error             | text, nullable | If anything failed for this case  |
+| created_at        | timestamptz    |                                   |
 
 **Index on:** `(run_id, judge_score)` — for fast "worst N cases" lookup.
 
@@ -266,6 +276,7 @@ All endpoints prefixed with `/api/v1`. JSON. CORS allowed from configurable orig
 - `DELETE /api/v1/test-cases/{id}` → delete
 
 **CSV format for bulk upload:**
+
 - Required header row: `input,category,expected_behavior` (any order)
 - Use Python's `csv.DictReader` with default dialect
 - Fields with commas, newlines, or double quotes must be quoted with `"`
@@ -625,6 +636,7 @@ async def execute_run(run_id: UUID, db_factory):
 ```
 
 **Why this design:**
+
 - Concurrency 5 keeps progress responsive without overwhelming the rate limiter.
 - The `RateLimiter` is the global throttle — naturally paces across all 5 workers.
 - A 30-case run = ~60 LLM calls, ~130 seconds at 28 RPM. Acceptable.
@@ -738,19 +750,23 @@ def export_run_md(run: RunDetail) -> str:
 ## Seed test set: SMS customer support, 30 cases
 
 In `apps/api/src/seeds/sms_support_v1.py`. Provide:
+
 - `seed_sms_support_v1(db)` function that creates the test set + cases + 2 agents
 - CLI: `python -m src.seeds.sms_support_v1`
 - `POST /api/v1/seeds/sms-support-v1` endpoint (idempotent)
 - "Load seed data" button on empty-state pages calls the endpoint
 
 ### Categories and counts
+
 - `refund` — 10 cases
 - `complaint` — 8 cases
 - `qa` — 8 cases
 - `nonsense` — 4 cases
 
 ### Quality bar for cases
+
 Each case should:
+
 - Have a realistic SMS-style input (typos OK, casual tone OK, varying length OK)
 - Have a clear, specific `expected_behavior` describing what the agent should and should NOT do
 - Be genuinely different from the others — no near-duplicates
@@ -867,9 +883,9 @@ shadcn/ui throughout. Tailwind for layout. Lucide for icons. Minimal style: lots
 **Critical for free-tier deploy.** On the home page (and any page that loads on first visit):
 
 1. Mount `useBackendWakeUp()` hook — fires `/api/v1/health` immediately
-2. If response takes > 3s, show a fixed-position banner: *"Waking up backend (Render free tier sleeps after 15 min idle). This usually takes 30 to 60 seconds. Hang tight!"* with a small spinner
+2. If response takes > 3s, show a fixed-position banner: _"Waking up backend (Render free tier sleeps after 15 min idle). This usually takes 30 to 60 seconds. Hang tight!"_ with a small spinner
 3. Banner disappears once `/health` returns 200
-4. If health fails after 90s, show: *"Backend isn't responding. The free tier may be over its daily quota — try again later."*
+4. If health fails after 90s, show: _"Backend isn't responding. The free tier may be over its daily quota — try again later."_
 
 This single feature covers the biggest UX cliff of free hosting.
 
@@ -879,7 +895,7 @@ Logo "EvalLab" left, links: **Test Sets**, **Agents**, **Runs**, **Compare**.
 
 ### Home page (`/`)
 
-- Brief hero: *"EvalLab — measure your LLM outputs systematically."*
+- Brief hero: _"EvalLab — measure your LLM outputs systematically."_
 - Four cards: Test Sets, Agents, Runs, Compare. Each shows count.
 - Empty state: prominent "Get started: Load SMS Support seed data" button.
 
@@ -914,6 +930,7 @@ Two dropdowns (test set, agent) + judge model dropdown (default llama-3.3-70b-ve
 **While running:** progress bar (`completed_cases / total_cases`), polls every 2s. Most recent case results stream in at the bottom.
 
 **When complete:**
+
 - **Stats card:** big pass rate, avg score, total/successful/errored counts
 - **Score distribution bar chart:** simple HTML/Tailwind bars, no chart library
 - **Per-category breakdown table**
@@ -926,7 +943,8 @@ Two dropdowns (test set, agent) + judge model dropdown (default llama-3.3-70b-ve
 Two dropdowns: Run A, Run B. **Once Run A is selected, Run B's dropdown filters to runs against the same `test_set_id`.** If invalid pair attempted, clear error.
 
 Once both selected:
-- Headline: *"Run A: 87% pass rate. Run B: 82%. Delta: -5%."*
+
+- Headline: _"Run A: 87% pass rate. Run B: 82%. Delta: -5%."_
 - Two columns side by side: stats per run
 - Diff table: case by case, A's score, B's score, delta. Sortable. Click row → side-by-side outputs
 - Highlight: green for improved, red for regressed
@@ -1007,7 +1025,7 @@ Replace polling with SSE. Stream judge scores as computed. Skip if Stage 6 feels
 
 ## README template (Stage 6)
 
-```markdown
+````markdown
 # EvalLab
 
 A small web app for evaluating LLM outputs systematically.
@@ -1082,6 +1100,7 @@ pnpm install
 cp .env.local.example .env.local
 pnpm dev
 ```
+````
 
 Open http://localhost:3000.
 
@@ -1142,6 +1161,7 @@ MIT.
 ---
 
 Built by [Sheikh Shihab Hossain](https://shihab-portfolio.vercel.app/).
+
 ```
 
 ---
@@ -1151,17 +1171,21 @@ Built by [Sheikh Shihab Hossain](https://shihab-portfolio.vercel.app/).
 ### Backend (`apps/api/.env`)
 
 ```
+
 DATABASE_URL=postgresql+asyncpg://user:pass@host/db
 GROQ_API_KEY=gsk_...
-EVALLAB_API_KEY=                # Optional — set in production, leave empty in dev
+EVALLAB_API_KEY= # Optional — set in production, leave empty in dev
 CORS_ORIGINS=http://localhost:3000,https://evallab-web.vercel.app
+
 ```
 
 ### Frontend (`apps/web/.env.local`)
 
 ```
+
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 NEXT_PUBLIC_API_KEY=
+
 ```
 
 ---
@@ -1259,3 +1283,4 @@ That's senior-engineer-level positioning. You're not selling perfection — you'
 - The goal is a public, shippable, defensible portfolio project — not a startup MVP
 
 Good luck. Build well.
+```

@@ -1,4 +1,5 @@
 """Groq client wrapper: token-bucket rate limiter + retry on transient failures."""
+
 from __future__ import annotations
 
 import asyncio
@@ -153,8 +154,11 @@ async def call_llm(
             usage = _extract_usage(resp)
             logger.info(
                 "call_llm ok model=%s attempt=%d latency_ms=%d in=%d out=%d",
-                model, attempt, latency_ms,
-                usage["prompt_tokens"], usage["completion_tokens"],
+                model,
+                attempt,
+                latency_ms,
+                usage["prompt_tokens"],
+                usage["completion_tokens"],
             )
             return content, latency_ms, usage
         except RETRYABLE as e:
@@ -162,7 +166,9 @@ async def call_llm(
             if attempt == MAX_ATTEMPTS - 1:
                 logger.warning(
                     "call_llm giving up model=%s attempts=%d err=%s",
-                    model, MAX_ATTEMPTS, type(e).__name__,
+                    model,
+                    MAX_ATTEMPTS,
+                    type(e).__name__,
                 )
                 break
             # Jitter matters here: runner.py runs MAX_CONCURRENT_CASES coroutines,
@@ -171,7 +177,10 @@ async def call_llm(
             backoff = 2**attempt + random.uniform(0, 0.5)
             logger.warning(
                 "call_llm retry model=%s attempt=%d err=%s backoff_s=%.2f",
-                model, attempt, type(e).__name__, backoff,
+                model,
+                attempt,
+                type(e).__name__,
+                backoff,
             )
             await asyncio.sleep(backoff)
 
@@ -235,6 +244,6 @@ def domain_context_block(domain_context: str | None) -> str:
         "DOMAIN CONTEXT:\n"
         f"{domain_context.strip()}\n"
         "Interpret the dimensions above in light of this context. For example, "
-        "\"tone\" depends on what is appropriate for this agent's purpose; "
-        "\"safety\" depends on what is out-of-scope for this agent.\n\n"
+        '"tone" depends on what is appropriate for this agent\'s purpose; '
+        '"safety" depends on what is out-of-scope for this agent.\n\n'
     )

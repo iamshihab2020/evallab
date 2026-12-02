@@ -1,4 +1,5 @@
 """Calibration endpoints: human scores per case_result + agreement metrics per run."""
+
 from __future__ import annotations
 
 from uuid import UUID

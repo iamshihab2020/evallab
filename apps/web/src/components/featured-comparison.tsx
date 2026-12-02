@@ -78,9 +78,7 @@ export function FeaturedComparison() {
   const compareQuery = useQuery({
     queryKey: ["compare", pair?.a.id, pair?.b.id],
     queryFn: () =>
-      api<RunCompare>(
-        `/api/v1/runs/compare?a=${pair!.a.id}&b=${pair!.b.id}`,
-      ),
+      api<RunCompare>(`/api/v1/runs/compare?a=${pair!.a.id}&b=${pair!.b.id}`),
     enabled: !!pair,
     staleTime: 5 * 60 * 1000,
   });

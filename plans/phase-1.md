@@ -21,7 +21,7 @@ Goal: a working local skeleton on both apps. No business logic — just prove th
 - Confirm `.gitignore` covers env / Python / Node (already does) — no edits.
 - Create `apps/api/.env.example` with: `DATABASE_URL=postgresql+asyncpg://USER:PASS@HOST/DB`, `GROQ_API_KEY=`, `EVALLAB_API_KEY=`, `CORS_ORIGINS=http://localhost:3000`. Add a comment block pointing at the Neon dashboard and the `postgresql+asyncpg://` reminder.
 - Create `apps/web/.env.local.example` with: `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`, `NEXT_PUBLIC_API_KEY=`.
-- Update `CLAUDE.md` "Local run commands" block: drop `docker compose up -d`; replace with: *"Ensure your Neon dev branch is reachable (visit the Neon dashboard once to wake it). Then:"*.
+- Update `CLAUDE.md` "Local run commands" block: drop `docker compose up -d`; replace with: _"Ensure your Neon dev branch is reachable (visit the Neon dashboard once to wake it). Then:"_.
 
 **Verify:** `git status` shows the env templates and the CLAUDE.md edit. (`.gitkeep` cleanup happens in 1.4 right before scaffolding the Next.js app.)
 
@@ -39,6 +39,7 @@ Goal: a working local skeleton on both apps. No business logic — just prove th
 - `src/main.py` — FastAPI app, `CORSMiddleware` from `settings.cors_list()`, mount health router at prefix `/api/v1`.
 
 **Verify:**
+
 - `cd apps/api && uv sync` succeeds.
 - `uv run uvicorn src.main:app --reload` starts.
 - `curl http://localhost:8000/api/v1/health` → 200 with the expected JSON.
@@ -59,6 +60,7 @@ Goal: a working local skeleton on both apps. No business logic — just prove th
 - Generate the first revision (`alembic revision --autogenerate -m "initial schema"`), then hand-edit the generated file to ensure UUID/timestamptz/index are exactly right.
 
 **Verify:**
+
 - `alembic upgrade head` succeeds against the Neon dev branch.
 - Neon SQL editor: `\d test_sets`, `\d test_cases`, `\d agents`, `\d runs`, `\d case_results` show correct columns; `created_at` is `timestamp with time zone`.
 - `alembic downgrade base && alembic upgrade head` round-trips cleanly.
@@ -85,9 +87,9 @@ Goal: a working local skeleton on both apps. No business logic — just prove th
 - `src/components/nav.tsx` — top nav with "EvalLab" wordmark (left) + four `Button variant="ghost"` links (Test Sets, Agents, Runs, Compare). Active-route highlight via `usePathname`.
 - `src/components/wake-up-banner.tsx` — client component:
   - On mount, fire `api("/api/v1/health")`.
-  - If still pending after 3s → show fixed-position (top of viewport) banner with `<Loader2 className="animate-spin" />` + the SPEC copy: *"Waking up backend (Render free tier sleeps after 15 min idle). This usually takes 30 to 60 seconds. Hang tight!"*
+  - If still pending after 3s → show fixed-position (top of viewport) banner with `<Loader2 className="animate-spin" />` + the SPEC copy: _"Waking up backend (Render free tier sleeps after 15 min idle). This usually takes 30 to 60 seconds. Hang tight!"_
   - On 2xx → hide banner.
-  - If still failing after 90s → swap copy to: *"Backend isn't responding. The free tier may be over its daily quota — try again later."*
+  - If still failing after 90s → swap copy to: _"Backend isn't responding. The free tier may be over its daily quota — try again later."_
 - `src/app/layout.tsx` — root layout: `<html lang="en">`, body wraps `<Nav />`, `<WakeUpBanner />`, `<main className="container mx-auto py-8">{children}</main>`, `<Toaster />` from sonner.
 - `src/app/globals.css` — already configured by shadcn init; verify slate base.
 

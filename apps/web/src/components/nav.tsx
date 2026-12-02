@@ -57,7 +57,8 @@ export function Nav() {
         {/* Desktop links */}
         <div className="hidden md:flex items-center gap-1">
           {links.map((l) => {
-            const isActive = pathname === l.href || pathname.startsWith(`${l.href}/`);
+            const isActive =
+              pathname === l.href || pathname.startsWith(`${l.href}/`);
             return (
               <Link
                 key={l.href}
@@ -80,7 +81,9 @@ export function Nav() {
           <QuotaMeter />
           <button
             type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent("evallab:tour-open"))}
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent("evallab:tour-open"))
+            }
             className="hidden md:inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-foreground/60" />
@@ -108,7 +111,8 @@ export function Nav() {
           <div className="fixed inset-x-0 top-14 z-50 border-b border-border bg-background md:hidden animate-in slide-in-from-top-2 duration-200">
             <div className="container mx-auto px-6 sm:px-10 py-3 space-y-1">
               {links.map((l) => {
-                const isActive = pathname === l.href || pathname.startsWith(`${l.href}/`);
+                const isActive =
+                  pathname === l.href || pathname.startsWith(`${l.href}/`);
                 return (
                   <Link
                     key={l.href}

@@ -1,0 +1,5 @@
+# Generated or owned by tools
+pnpm-lock.yaml
+next-env.d.ts
+.next/
+node_modules/
