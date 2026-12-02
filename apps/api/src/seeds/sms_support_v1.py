@@ -18,6 +18,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.config import DEFAULT_MODEL
 from src.db import AsyncSessionLocal
 from src.models import Agent, AgentVersion, TestCase, TestSet
 from src.schemas import SeedLoadResult
@@ -301,7 +302,7 @@ SEED_AGENTS: list[dict[str, object]] = [
             "If you don't have specific information, say so directly and offer to connect them to a human. "
             "Don't make promises about refunds, shipping, or policies — escalate to a human agent for those."
         ),
-        "model": "llama-3.3-70b-versatile",
+        "model": DEFAULT_MODEL,
         "temperature": 0.7,
         "max_tokens": 256,
     },
@@ -314,7 +315,7 @@ SEED_AGENTS: list[dict[str, object]] = [
             "If you don't have specific information, say so and offer to connect to a human. "
             "Don't make promises about refunds, shipping, or policies — say you'll look into it and connect them to a human."
         ),
-        "model": "llama-3.3-70b-versatile",
+        "model": DEFAULT_MODEL,
         "temperature": 0.7,
         "max_tokens": 256,
     },

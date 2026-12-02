@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from src.config import DEFAULT_MODEL, RETIRED_MODELS
 from src.db import AsyncSessionLocal, get_db
 from src.deps import verify_api_key
 from src.models import Agent, AgentVersion, CaseResult, CompareInsight, Run, TestSet
@@ -62,6 +63,16 @@ async def start_run(
         )
         if version is None:
             raise HTTPException(500, "Agent has no versions; data is inconsistent.")
+
+    # A run on a retired model fails every case with a 404 from Groq. Refuse it up
+    # front and say how to fix it, instead of launching thirty doomed calls.
+    for label, model in (("agent version", version.model), ("judge", body.judge_model)):
+        if model in RETIRED_MODELS:
+            raise HTTPException(
+                400,
+                f"The {label} uses {model}, which Groq has retired. "
+                "Edit the agent (or pick another judge) to choose a current model.",
+            )
 
     run = Run(
         test_set_id=body.test_set_id,
@@ -323,7 +334,9 @@ async def cluster_run_failures(
 
     test_set = await db.get(TestSet, run.test_set_id)
     clusters = await cluster_failures(
-        model=run.judge_model,
+        # A post-hoc analysis, not part of what the run pinned: use today's
+        # model, so runs judged by a since-retired model can still be analysed.
+        model=DEFAULT_MODEL,
         failures=failures,
         domain_context=test_set.domain_context if test_set else None,
     )
@@ -410,7 +423,8 @@ async def explain_compare(
 
     test_set = await db.get(TestSet, run_a.test_set_id)
     insight = await explain_diff(
-        model=run_a.judge_model,
+        # Today's model, not the runs' judge model — see cluster_run_failures.
+        model=DEFAULT_MODEL,
         agent_a=agent_a,
         agent_b=agent_b,
         pass_rate_a=stats_a.pass_rate,

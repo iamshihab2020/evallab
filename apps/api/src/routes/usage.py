@@ -12,8 +12,10 @@ from src.deps import verify_api_key
 from src.models import CaseResult
 from src.schemas import RunUsage
 
-# Groq's published llama-3.3-70b-versatile free-tier daily token cap.
-# Used only as the denominator on the meter — not enforced server-side.
+# The free-tier daily token cap of llama-3.3-70b-versatile, which Groq retired on
+# 2026-08-16. Groq's rate-limit page lists 200K TPD for gpt-oss-120b on the
+# Developer plan but does not label a free-tier value, so this stays at the last
+# confirmed number. Used only as the meter's denominator — not enforced.
 DAILY_QUOTA_TOKENS = 100_000
 
 router = APIRouter(

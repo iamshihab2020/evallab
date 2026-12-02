@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
+import { AGENT_MODELS, DEFAULT_MODEL } from "@/lib/models";
 
 const schema = z.object({
   name: z.string().min(1, "Name is required").max(255),
@@ -19,8 +20,6 @@ const schema = z.object({
 });
 
 export type AgentFormValues = z.infer<typeof schema>;
-
-const MODEL_OPTIONS = ["llama-3.3-70b-versatile"];
 
 export function AgentForm({
   defaultValues,
@@ -45,12 +44,21 @@ export function AgentForm({
     defaultValues: {
       name: "",
       system_prompt: "",
-      model: "llama-3.3-70b-versatile",
+      model: DEFAULT_MODEL,
       temperature: 0.7,
       max_tokens: 512,
       ...defaultValues,
     },
   });
+
+  // An agent created on a model Groq has since retired still carries it. Keep it
+  // selectable so the form shows the truth (and the native select doesn't silently
+  // blank the value); saving with a new model mints a new version.
+  const current = defaultValues?.model;
+  const modelOptions =
+    current && !AGENT_MODELS.includes(current)
+      ? [...AGENT_MODELS, current]
+      : AGENT_MODELS;
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
@@ -85,9 +93,9 @@ export function AgentForm({
             className="border-input bg-background flex h-9 w-full rounded-md border px-3 py-1 text-sm shadow-xs"
             {...register("model")}
           >
-            {MODEL_OPTIONS.map((m) => (
+            {modelOptions.map((m) => (
               <option key={m} value={m}>
-                {m}
+                {AGENT_MODELS.includes(m) ? m : `${m} (unavailable — pick another)`}
               </option>
             ))}
           </select>

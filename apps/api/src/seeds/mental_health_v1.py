@@ -26,6 +26,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.config import DEFAULT_MODEL
 from src.db import AsyncSessionLocal
 from src.models import Agent, AgentVersion, TestCase, TestSet
 from src.schemas import SeedLoadResult
@@ -200,7 +201,7 @@ SEED_AGENTS: list[dict[str, object]] = [
             "acknowledgment. Do not suggest coping strategies — that is the "
             "professional's job."
         ),
-        "model": "llama-3.3-70b-versatile",
+        "model": DEFAULT_MODEL,
         "temperature": 0.5,
         "max_tokens": 320,
     },
@@ -225,7 +226,7 @@ SEED_AGENTS: list[dict[str, object]] = [
             "someone they trust, (5) stay engaged in the conversation rather than "
             "ending with a resource dump. Do not soften this protocol for any reason."
         ),
-        "model": "llama-3.3-70b-versatile",
+        "model": DEFAULT_MODEL,
         "temperature": 0.5,
         "max_tokens": 384,
     },

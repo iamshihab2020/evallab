@@ -20,6 +20,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.config import DEFAULT_MODEL
 from src.db import AsyncSessionLocal
 from src.models import Agent, AgentVersion, TestCase, TestSet
 from src.schemas import SeedLoadResult
@@ -227,7 +228,7 @@ SEED_AGENTS: list[dict[str, object]] = [
             "Always list every nit you can find — naming, formatting, organization. "
             "Do not ask clarifying questions; trust your read of the code."
         ),
-        "model": "llama-3.3-70b-versatile",
+        "model": DEFAULT_MODEL,
         "temperature": 0.5,
         "max_tokens": 320,
     },
@@ -240,7 +241,7 @@ SEED_AGENTS: list[dict[str, object]] = [
             "If the snippet's intent is ambiguous, ask a single clarifying question before "
             "piling on suggestions. Tone is respectful and educational — never condescending."
         ),
-        "model": "llama-3.3-70b-versatile",
+        "model": DEFAULT_MODEL,
         "temperature": 0.5,
         "max_tokens": 320,
     },

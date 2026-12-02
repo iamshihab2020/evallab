@@ -14,3 +14,12 @@ def test_unknown_model_returns_zero() -> None:
 
 def test_zero_tokens_zero_cost() -> None:
     assert estimate_cost("llama-3.3-70b-versatile", 0, 0) == 0.0
+
+
+def test_default_model_is_priced() -> None:
+    # The model new runs use must have a rate, or every new run's cost KPI reads
+    # $0.00 and looks free. Retired models keep theirs for historical runs.
+    from src.config import DEFAULT_MODEL, RETIRED_MODELS
+
+    assert DEFAULT_MODEL in RATES_PER_M_TOKENS
+    assert DEFAULT_MODEL not in RETIRED_MODELS

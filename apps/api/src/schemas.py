@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.config import DEFAULT_MODEL
+
 # --- Test cases ---
 
 
@@ -71,7 +73,7 @@ class TestSetDetail(TestSetRead):
 class AgentBase(BaseModel):
     name: str = Field(..., min_length=1)
     system_prompt: str = Field(..., min_length=1)
-    model: str = "llama-3.3-70b-versatile"
+    model: str = DEFAULT_MODEL
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int = Field(default=512, ge=1, le=8192)
 
@@ -164,7 +166,7 @@ class RunStart(BaseModel):
     test_set_id: UUID
     agent_id: UUID
     agent_version_id: UUID | None = None
-    judge_model: str = "llama-3.3-70b-versatile"
+    judge_model: str = DEFAULT_MODEL
 
 
 class HumanScoreUpsert(BaseModel):

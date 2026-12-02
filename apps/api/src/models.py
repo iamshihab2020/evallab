@@ -8,6 +8,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from src.config import DEFAULT_MODEL
+
 # All timestamp columns use TIMESTAMP WITH TIME ZONE (timestamptz) per
 # CLAUDE.md schema invariant. The frontend renders in browser-local time.
 TS_TZ = DateTime(timezone=True)
@@ -59,7 +61,7 @@ class Agent(Base):
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(nullable=False)
     system_prompt: Mapped[str] = mapped_column(nullable=False)
-    model: Mapped[str] = mapped_column(nullable=False, default="llama-3.3-70b-versatile")
+    model: Mapped[str] = mapped_column(nullable=False, default=DEFAULT_MODEL)
     temperature: Mapped[float] = mapped_column(nullable=False, default=0.7)
     max_tokens: Mapped[int] = mapped_column(nullable=False, default=512)
     created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
@@ -116,7 +118,7 @@ class Run(Base):
         ForeignKey("agent_versions.id", ondelete="SET NULL"),
         nullable=True,
     )
-    judge_model: Mapped[str] = mapped_column(nullable=False, default="llama-3.3-70b-versatile")
+    judge_model: Mapped[str] = mapped_column(nullable=False, default=DEFAULT_MODEL)
     status: Mapped[str] = mapped_column(nullable=False, default="pending")
     started_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(TS_TZ, nullable=True)

@@ -7,8 +7,14 @@ shows ``~$0.00`` and the user knows it's an unmapped model.
 """
 from __future__ import annotations
 
-# (input_usd_per_million, output_usd_per_million)
+# (input_usd_per_million, output_usd_per_million), from Groq's models page
+# (console.groq.com/docs/models), read 2026-12-02. For reasoning models the hidden
+# reasoning tokens are billed as output, and they are already counted in the
+# completion_tokens this is called with.
 RATES_PER_M_TOKENS: dict[str, tuple[float, float]] = {
+    "openai/gpt-oss-120b": (0.33, 0.71),
+    "openai/gpt-oss-20b": (0.17, 0.36),
+    # Retired by Groq on 2026-08-16. Kept so runs that used it still price correctly.
     "llama-3.3-70b-versatile": (0.59, 0.79),
 }
 

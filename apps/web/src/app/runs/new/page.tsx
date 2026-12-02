@@ -17,9 +17,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api } from "@/lib/api";
+import { JUDGE_MODELS } from "@/lib/models";
 import type { Agent, AgentVersion, Run, RunStartInput, TestSet } from "@/lib/types";
-
-const JUDGE_MODELS = ["llama-3.3-70b-versatile"];
 
 export default function NewRunPage() {
   const router = useRouter();

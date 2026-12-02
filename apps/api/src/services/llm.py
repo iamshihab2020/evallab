@@ -54,6 +54,14 @@ def _get_client() -> AsyncOpenAI:
 
 Usage = dict[str, int]
 
+# Reasoning models spend hidden reasoning tokens out of the same max_tokens budget
+# as the visible answer. At Groq's default effort, a judge call at max_tokens=320
+# ran out of budget before emitting any JSON (400 json_validate_failed); at "low"
+# it scores in ~150 tokens. Fixed per model, so a model string still determines
+# the full request — the run manifest's hash stays a complete description.
+REASONING_MODELS = frozenset({"openai/gpt-oss-120b", "openai/gpt-oss-20b"})
+REASONING_EFFORT = "low"
+
 
 def _empty_usage() -> Usage:
     return {"prompt_tokens": 0, "completion_tokens": 0}
@@ -106,6 +114,8 @@ async def call_llm(
             }
             if response_format is not None:
                 kwargs["response_format"] = response_format
+            if model in REASONING_MODELS:
+                kwargs["reasoning_effort"] = REASONING_EFFORT
             resp = await client.chat.completions.create(**kwargs)
             latency_ms = int((time.monotonic() - start) * 1000)
             content = resp.choices[0].message.content or ""
