@@ -10,6 +10,7 @@ from src.routes import (
     calibration,
     debug,
     health,
+    rubrics,
     runs,
     seeds,
     test_cases,
@@ -45,6 +46,7 @@ app.include_router(test_cases.router, prefix="/api/v1")
 app.include_router(agents.router, prefix="/api/v1")
 app.include_router(seeds.router, prefix="/api/v1")
 app.include_router(debug.router, prefix="/api/v1")
+app.include_router(rubrics.router, prefix="/api/v1")
 app.include_router(runs.router, prefix="/api/v1")
 app.include_router(calibration.router, prefix="/api/v1")
 app.include_router(usage.router, prefix="/api/v1")

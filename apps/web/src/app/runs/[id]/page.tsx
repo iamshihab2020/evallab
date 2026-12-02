@@ -34,7 +34,12 @@ import { api } from "@/lib/api";
 import { downloadFile } from "@/lib/download";
 import { useHydrated } from "@/lib/use-hydrated";
 import { formatDateTime } from "@/lib/format";
-import type { CaseResult, FailureCluster, RunDetail } from "@/lib/types";
+import type {
+  CaseResult,
+  FailureCluster,
+  RunDetail,
+  RunManifest,
+} from "@/lib/types";
 
 import { toast } from "sonner";
 
@@ -353,6 +358,10 @@ function RunningView({ data }: { data: RunDetail }) {
           </ul>
         )}
       </section>
+
+      {/* Fixed at creation, so it is just as true mid-run — and this is where you
+          catch having launched the wrong version before waiting three minutes. */}
+      {data.manifest && <RunConfiguration manifest={data.manifest} />}
     </div>
   );
 }
@@ -469,6 +478,8 @@ function CompletedView({ data }: { data: RunDetail }) {
       </section>
 
       <Glossary />
+
+      {data.manifest && <RunConfiguration manifest={data.manifest} />}
 
       {s.per_dimension && <DimensionStrip dims={s.per_dimension} />}
 
@@ -685,6 +696,84 @@ function ErrorGroup({
         </CollapsibleContent>
       </Collapsible>
     </div>
+  );
+}
+
+/**
+ * The nine fields that make up `config_hash` (PRD D3), collapsed by default.
+ *
+ * Rendered as the raw field names rather than prettified labels on purpose: these
+ * are the exact keys that go into the digest, and someone comparing two runs is
+ * matching them against `config_diff` from the compare endpoint.
+ */
+function RunConfiguration({ manifest }: { manifest: RunManifest }) {
+  const rows: Array<{ field: string; value: string; note?: string }> = [
+    { field: "provider", value: manifest.provider },
+    { field: "model", value: manifest.model },
+    { field: "temperature", value: String(manifest.temperature) },
+    { field: "max_tokens", value: String(manifest.max_tokens) },
+    {
+      field: "agent_version_id",
+      value: manifest.agent_version_id ?? "—",
+      note: manifest.agent_version !== null ? `v${manifest.agent_version}` : undefined,
+    },
+    { field: "judge_provider", value: manifest.judge_provider },
+    { field: "judge_model", value: manifest.judge_model },
+    {
+      field: "judge_rubric_id",
+      value: manifest.judge_rubric_id ?? "—",
+      note:
+        manifest.judge_rubric_version !== null
+          ? `v${manifest.judge_rubric_version}`
+          : undefined,
+    },
+    { field: "test_set_id", value: manifest.test_set_id },
+  ];
+
+  return (
+    <section className="rounded-lg border border-border bg-card fade-up">
+      <Collapsible>
+        <CollapsibleTrigger asChild>
+          <button className="w-full flex items-baseline justify-between gap-3 p-4 text-left hover:bg-muted/30 transition-colors">
+            <span className="eyebrow">Run configuration</span>
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+              {manifest.config_hash_short}
+            </span>
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="px-4 pb-4 space-y-3">
+          <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
+            These nine fields are hashed into{" "}
+            <span className="font-mono text-foreground">{manifest.config_hash_short}</span>.
+            Two runs are directly comparable when this hash differs only in the dimension
+            under test. It covers configuration, not dataset contents — test-set cases are
+            still editable, so a matching hash means <em>same setup</em>, not{" "}
+            <em>same cases</em>.
+          </p>
+          <dl className="divide-y divide-border/60 border-y border-border/60">
+            {rows.map((r) => (
+              <div
+                key={r.field}
+                className="flex items-baseline justify-between gap-4 py-1.5"
+              >
+                <dt className="font-mono text-[11px] text-muted-foreground shrink-0">
+                  {r.field}
+                </dt>
+                <dd className="font-mono text-[11px] text-right break-all">
+                  {r.value}
+                  {r.note && (
+                    <span className="ml-2 text-muted-foreground">({r.note})</span>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="font-mono text-[10px] text-muted-foreground break-all">
+            {manifest.config_hash}
+          </p>
+        </CollapsibleContent>
+      </Collapsible>
+    </section>
   );
 }
 

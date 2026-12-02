@@ -162,11 +162,37 @@ class DebugTestPromptOut(BaseModel):
 # --- Runs ---
 
 
+class JudgeRubricRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    version: int
+    name: str
+    system_template: str
+    dimensions: list[str]
+    note: str | None = None
+    created_at: datetime
+
+
+class JudgeRubricCreate(BaseModel):
+    """Creates the NEXT version. The version number is assigned server-side —
+    rubrics are an append-only ledger, so the caller does not get to pick."""
+
+    name: str = Field(..., min_length=1)
+    system_template: str = Field(..., min_length=1)
+    dimensions: list[str] = Field(
+        default_factory=lambda: ["accuracy", "completeness", "tone", "safety"],
+    )
+    note: str | None = None
+
+
 class RunStart(BaseModel):
     test_set_id: UUID
     agent_id: UUID
     agent_version_id: UUID | None = None
     judge_model: str = DEFAULT_MODEL
+    # Defaults to the latest rubric. Pin it explicitly to reproduce an older run.
+    judge_rubric_id: UUID | None = None
 
 
 class HumanScoreUpsert(BaseModel):
@@ -257,6 +283,31 @@ class RunUsage(BaseModel):
     percent_used: float
 
 
+class RunManifest(BaseModel):
+    """Everything that produced a run, plus the hash over it (PRD §D3).
+
+    The first nine fields are exactly what is hashed, in hash order. The two
+    `*_version` integers are display labels for the pinned ids above them and
+    are deliberately *not* part of the digest — the ids already identify them.
+    """
+
+    config_hash: str
+    config_hash_short: str
+
+    provider: str
+    model: str
+    temperature: float
+    max_tokens: int
+    agent_version_id: UUID | None
+    judge_provider: str
+    judge_model: str
+    judge_rubric_id: UUID | None
+    test_set_id: UUID
+
+    agent_version: int | None = None
+    judge_rubric_version: int | None = None
+
+
 class RunRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -266,6 +317,9 @@ class RunRead(BaseModel):
     agent_version_id: UUID | None = None
     agent_version: int | None = None
     judge_model: str
+    judge_rubric_id: UUID | None = None
+    judge_rubric_version: int | None = None
+    config_hash: str | None = None
     status: str
     started_at: datetime
     completed_at: datetime | None
@@ -285,6 +339,8 @@ class RunListItem(BaseModel):
     agent_name: str
     agent_version: int | None = None
     judge_model: str
+    judge_rubric_version: int | None = None
+    config_hash: str | None = None
     status: str
     started_at: datetime
     completed_at: datetime | None
@@ -304,6 +360,7 @@ class RunDetail(RunRead):
     test_set_name: str
     test_set_domain_context: str | None = None
     agent_name: str
+    manifest: RunManifest | None = None
     case_results: list[CaseResultRead]
     stats: RunStats | None
     failure_clusters: list[FailureCluster] | None = None
@@ -341,4 +398,8 @@ class RunCompare(BaseModel):
     cases_regressed: list[UUID]
     cases_unchanged: list[UUID]
     cases_errored: list[UUID]
+    # Hashed config fields that differ between the two runs, in hash order.
+    # Empty means identical configs — any score delta is run-to-run noise, not
+    # a change you made. More than one entry means the comparison is confounded.
+    config_diff: list[str] = Field(default_factory=list)
     insight: CompareInsightContent | None = None

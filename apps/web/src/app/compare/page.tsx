@@ -254,6 +254,8 @@ function CompareView({ data }: { data: RunCompare }) {
         runB={data.run_b}
       />
 
+      <ConfigDiffBanner data={data} />
+
       <DiffExplainer aId={data.run_a.id} bId={data.run_b.id} />
 
       <DimensionDelta runA={data.run_a} runB={data.run_b} />
@@ -362,6 +364,59 @@ function CompareView({ data }: { data: RunCompare }) {
           )}
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/**
+ * What actually differs between the two configurations (PRD D3).
+ *
+ * The zero-axis case is the one worth reading: identical configs still produce
+ * different scores at temperature > 0, so a delta there is variance, not a result.
+ * The two-or-more case is the one that invalidates an A/B — the delta cannot be
+ * attributed to any single change.
+ */
+function ConfigDiffBanner({ data }: { data: RunCompare }) {
+  // Both manifests are needed to distinguish "identical" from "unknown". A run
+  // whose pinned agent version is gone has no manifest, and claiming its config
+  // matches would be a guess.
+  if (!data.run_a.manifest || !data.run_b.manifest) return null;
+
+  const diff = data.config_diff;
+  const hash = data.run_a.manifest.config_hash_short;
+
+  if (diff.length === 0) {
+    return (
+      <div className="rounded-lg border border-border bg-card p-4 text-sm">
+        <p>
+          <span className="font-medium">Identical configuration.</span> Both runs
+          hash to <span className="font-mono">{hash}</span>, so any delta below is
+          run-to-run variation rather than a change you made.
+        </p>
+      </div>
+    );
+  }
+
+  if (diff.length === 1) {
+    return (
+      <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+        <p>
+          One axis changed: <span className="font-mono text-foreground">{diff[0]}</span>.
+          The delta below is attributable to it.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-destructive/30 bg-destructive/[0.04] p-4 text-sm">
+      <p>
+        <span className="font-medium text-destructive">
+          {diff.length} axes changed at once.
+        </span>{" "}
+        <span className="font-mono">{diff.join(", ")}</span>. The delta below cannot
+        be attributed to any single one of them — change one axis per comparison.
+      </p>
     </div>
   );
 }

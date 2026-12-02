@@ -39,7 +39,6 @@ ignore = ["B008"]
 "src/seeds/*.py" = ["E501"]
 # LLM system prompts are long natural-language strings; reflowing hurts readability
 # and changes what the model sees.
-"src/services/judge.py" = ["E501"]
 "src/services/clustering.py" = ["E501"]
 "src/services/diff_analyzer.py" = ["E501"]
 # Migrations embed raw SQL that doesn't reflow cleanly, and an applied migration is a

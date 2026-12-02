@@ -118,6 +118,13 @@ export type Run = {
   agent_version_id: string | null;
   agent_version: number | null;
   judge_model: string;
+  // The judge rubric this run pinned. Two runs on different versions are not
+  // comparable, and the compare endpoint refuses the pair.
+  judge_rubric_id: string | null;
+  judge_rubric_version: number | null;
+  // sha256 over the nine-field config tuple (PRD D3). Equal hashes mean the two
+  // runs were produced by the same setup.
+  config_hash: string | null;
   status: RunStatus;
   started_at: string;
   completed_at: string | null;
@@ -221,6 +228,25 @@ export type RunUsage = {
   percent_used: number;
 };
 
+/** The configuration that produced a run, plus the hash over it (PRD D3). */
+export type RunManifest = {
+  config_hash: string;
+  config_hash_short: string;
+  // The nine hashed fields, in hash order.
+  provider: string;
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  agent_version_id: string | null;
+  judge_provider: string;
+  judge_model: string;
+  judge_rubric_id: string | null;
+  test_set_id: string;
+  // Display labels for the pinned ids above; not part of the digest.
+  agent_version: number | null;
+  judge_rubric_version: number | null;
+};
+
 export type FailureCluster = {
   theme: string;
   summary: string;
@@ -231,6 +257,9 @@ export type RunDetail = Run & {
   test_set_name: string;
   test_set_domain_context: string | null;
   agent_name: string;
+  // null when the run's pinned agent version no longer exists, so the exact
+  // model/temperature it used is unrecoverable.
+  manifest: RunManifest | null;
   case_results: CaseResult[];
   stats: RunStats | null;
   failure_clusters: FailureCluster[] | null;
@@ -247,6 +276,18 @@ export type RunStartInput = {
   agent_id: string;
   agent_version_id?: string | null;
   judge_model?: string;
+  /** Defaults to the latest rubric. Pin it to reproduce an older run. */
+  judge_rubric_id?: string | null;
+};
+
+export type JudgeRubric = {
+  id: string;
+  version: number;
+  name: string;
+  system_template: string;
+  dimensions: string[];
+  note: string | null;
+  created_at: string;
 };
 
 export type RunCompare = {
@@ -257,4 +298,7 @@ export type RunCompare = {
   cases_regressed: string[];
   cases_unchanged: string[];
   cases_errored: string[];
+  // Hashed config fields that differ. Empty = identical setups, so any delta is
+  // noise. More than one = the comparison cannot attribute the delta to one change.
+  config_diff: string[];
 };

@@ -1,0 +1,149 @@
+"""Run manifest — the configuration that produced a run, plus one hash over it.
+
+PRD §D3. Every run records the nine-field tuple below and a sha256 over it, so
+"is a score from three weeks ago still comparable to today's?" is one string
+comparison instead of nine field comparisons.
+
+**What the hash does and does not promise.** Two runs with the same
+``config_hash`` were produced by the same configuration: same provider, model,
+sampling parameters, prompt snapshot (via ``agent_version_id``, which is
+immutable) and rubric text (via ``judge_rubric_id``, likewise immutable).
+
+They did *not* necessarily run the same cases. ``test_set_id`` is in the tuple,
+but a test set's cases are still mutable — editing or adding a case changes what
+the run measured without changing the hash. Dataset versioning (F4, v2 Phase 4)
+closes that gap. Until it does, the hash answers *"same config?"*, not
+*"same experiment?"*, and it should be described that way.
+"""
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, fields
+from typing import Any
+from uuid import UUID
+
+from src.schemas import RunManifest
+
+# EvalLab is single-provider until D1 lands (v2 Phase 2). The field is in the
+# hashed tuple from day one anyway, holding this constant, so that adding a real
+# `provider` column later does not silently re-hash every existing Groq run.
+DEFAULT_PROVIDER = "groq"
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    """The nine fields of PRD §D3, in the order they are hashed.
+
+    Declaration order *is* the hash order — ``compute_config_hash`` walks
+    ``dataclasses.fields``. Reordering or renaming a field changes every hash,
+    which is why ``tests/test_manifest.py`` pins the digest of a known tuple.
+    """
+
+    provider: str
+    model: str
+    temperature: float
+    max_tokens: int
+    agent_version_id: UUID | None
+    judge_provider: str
+    judge_model: str
+    judge_rubric_id: UUID | None
+    test_set_id: UUID
+
+    def __post_init__(self) -> None:
+        # Coerce to the declared types before anything hashes them. Python does
+        # not enforce annotations, and a temperature that arrives as int 1 must
+        # not hash differently from the identical setting as float 1.0.
+        object.__setattr__(self, "temperature", float(self.temperature))
+        object.__setattr__(self, "max_tokens", int(self.max_tokens))
+
+
+HASHED_FIELDS: tuple[str, ...] = tuple(f.name for f in fields(RunConfig))
+
+
+def _canonical(value: Any) -> str:
+    """One stable text form per value, independent of how it reached us."""
+    if value is None:
+        return ""
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, float):
+        # Fixed precision so repr differences never leak into the digest. Four
+        # decimals is well past any provider's sampling granularity.
+        return f"{value:.4f}"
+    return str(value)
+
+
+def config_payload(config: RunConfig) -> str:
+    """The exact bytes that get hashed. Kept readable so a mismatch is debuggable."""
+    return "\n".join(f"{name}={_canonical(getattr(config, name))}" for name in HASHED_FIELDS)
+
+
+def compute_config_hash(config: RunConfig) -> str:
+    """sha256 hex digest of the config tuple. 64 chars, lowercase."""
+    return hashlib.sha256(config_payload(config).encode("utf-8")).hexdigest()
+
+
+def short_hash(config_hash: str) -> str:
+    """First 12 hex chars — what the UI and the export show."""
+    return config_hash[:12]
+
+
+def diff_config(a: RunConfig, b: RunConfig) -> list[str]:
+    """Names of the hashed fields that differ, in hash order.
+
+    This is what makes the hash actionable rather than decorative: an A/B whose
+    arms differ on more than one axis is not measuring one thing (PRD §F3), and
+    a comparison can say *which* axis moved instead of only that something did.
+    """
+    return [name for name in HASHED_FIELDS if getattr(a, name) != getattr(b, name)]
+
+
+def build_manifest(
+    config: RunConfig,
+    *,
+    config_hash: str | None = None,
+    agent_version: int | None = None,
+    judge_rubric_version: int | None = None,
+) -> RunManifest:
+    """Render a config as the API/export block.
+
+    ``config_hash`` is the value *stored on the run*. It is passed in rather than
+    recomputed because the stored digest is the historical record: it is what the
+    run was filed under, and showing a freshly-computed one would quietly paper
+    over a divergence instead of preserving it. It falls back to computing only
+    for rows that predate the column.
+    """
+    return RunManifest(
+        config_hash=config_hash or compute_config_hash(config),
+        config_hash_short=short_hash(config_hash or compute_config_hash(config)),
+        provider=config.provider,
+        model=config.model,
+        temperature=config.temperature,
+        max_tokens=config.max_tokens,
+        agent_version_id=config.agent_version_id,
+        judge_provider=config.judge_provider,
+        judge_model=config.judge_model,
+        judge_rubric_id=config.judge_rubric_id,
+        test_set_id=config.test_set_id,
+        agent_version=agent_version,
+        judge_rubric_version=judge_rubric_version,
+    )
+
+
+def config_from_manifest(manifest: RunManifest) -> RunConfig:
+    """Recover the hashed tuple from a rendered manifest, for `diff_config`.
+
+    Written out field by field on purpose: a silent `**kwargs` splat would let a
+    field added to one side and not the other pass review unnoticed.
+    """
+    return RunConfig(
+        provider=manifest.provider,
+        model=manifest.model,
+        temperature=manifest.temperature,
+        max_tokens=manifest.max_tokens,
+        agent_version_id=manifest.agent_version_id,
+        judge_provider=manifest.judge_provider,
+        judge_model=manifest.judge_model,
+        judge_rubric_id=manifest.judge_rubric_id,
+        test_set_id=manifest.test_set_id,
+    )

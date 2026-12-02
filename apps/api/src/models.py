@@ -103,6 +103,27 @@ class AgentVersion(Base):
     agent: Mapped["Agent"] = relationship(back_populates="versions")
 
 
+class JudgeRubric(Base):
+    """Immutable snapshot of the judge's scoring rubric.
+
+    Runs pin to a version, for the same reason they pin to an ``AgentVersion``: a
+    score is only comparable to another score produced by the same rubric. While
+    the rubric lived in a Python constant, editing it silently redefined every
+    historical number. Now a rubric change is a new row, and a comparison across
+    two of them is refused rather than quietly averaged.
+    """
+
+    __tablename__ = "judge_rubrics"
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    version: Mapped[int] = mapped_column(nullable=False, unique=True, index=True)
+    name: Mapped[str] = mapped_column(nullable=False)
+    system_template: Mapped[str] = mapped_column(nullable=False)
+    dimensions: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    note: Mapped[str | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
+
+
 class Run(Base):
     __tablename__ = "runs"
 
@@ -119,6 +140,15 @@ class Run(Base):
         nullable=True,
     )
     judge_model: Mapped[str] = mapped_column(nullable=False, default=DEFAULT_MODEL)
+    # NOT NULL and no ON DELETE: a rubric that produced scores must stay readable,
+    # so deleting one is refused by the database rather than orphaning the runs.
+    judge_rubric_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("judge_rubrics.id"), nullable=False, index=True
+    )
+    # sha256 over the nine-field config tuple (PRD §D3, src/services/manifest.py).
+    # Indexed because "find every run with this exact config" is the query that
+    # makes caching (D6) and A/B arm validation (F3) cheap.
+    config_hash: Mapped[str] = mapped_column(nullable=False, index=True)
     status: Mapped[str] = mapped_column(nullable=False, default="pending")
     started_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(TS_TZ, nullable=True)

@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import selectinload
 
-from src.models import Agent, AgentVersion, CaseResult, Run, TestSet
+from src.models import Agent, AgentVersion, CaseResult, JudgeRubric, Run, TestSet
 
 from .judge import judge_response
 from .llm import call_llm
@@ -43,9 +43,12 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
                 if run.agent_version_id is not None
                 else None
             )
-            if test_set is None or agent is None or version is None:
+            # The pinned rubric, for the same reason as the pinned version: the
+            # run must be scored by the rubric it recorded, not today's latest.
+            rubric = await db.get(JudgeRubric, run.judge_rubric_id)
+            if test_set is None or agent is None or version is None or rubric is None:
                 run.status = "failed"
-                run.error = "Test set, agent, or pinned agent version not found"
+                run.error = "Test set, agent, pinned agent version, or judge rubric not found"
                 run.completed_at = datetime.now(UTC)
                 await db.commit()
                 return
@@ -56,6 +59,7 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
             await db.commit()
 
             judge_model = run.judge_model
+            judge_template = rubric.system_template
             agent_system = version.system_prompt
             agent_model = version.model
             agent_temp = version.temperature
@@ -103,6 +107,7 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
                             judge_usage,
                         ) = await judge_response(
                             model=judge_model,
+                            judge_template=judge_template,
                             input=case_input,
                             agent_output=agent_output,
                             expected_behavior=expected,

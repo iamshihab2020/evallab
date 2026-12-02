@@ -23,6 +23,7 @@ class _FakeRun:
         self.agent_id = uuid4()
         self.agent_version_id = uuid4()
         self.judge_model = "judge-x"
+        self.judge_rubric_id = uuid4()
         self.status = "pending"
         self.total_cases = 0
         self.completed_cases = 0
@@ -33,6 +34,10 @@ class _FakeRun:
 
 class _FakeAgent:
     name = "fake-agent"
+
+
+class _FakeRubric:
+    system_template = "score it 1-5 __DOMAIN_CONTEXT_BLOCK__and return JSON"
 
 
 class _FakeVersion:
@@ -63,6 +68,7 @@ class _FakeSession:
         self._test_set = test_set
         self._agent = _FakeAgent()
         self._version = _FakeVersion()
+        self._rubric = _FakeRubric()
         self.added_case_results: list[dict[str, Any]] = []
 
     async def __aenter__(self) -> _FakeSession:
@@ -72,7 +78,7 @@ class _FakeSession:
         return None
 
     async def get(self, model: Any, _id: Any) -> Any:
-        from src.models import Agent, AgentVersion, Run
+        from src.models import Agent, AgentVersion, JudgeRubric, Run
 
         if model is Run:
             return self._run
@@ -80,6 +86,8 @@ class _FakeSession:
             return self._agent
         if model is AgentVersion:
             return self._version
+        if model is JudgeRubric:
+            return self._rubric
         return None
 
     async def scalar(self, _stmt: Any) -> _FakeTestSet:

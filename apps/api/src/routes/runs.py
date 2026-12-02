@@ -12,7 +12,15 @@ from sqlalchemy.orm import selectinload
 from src.config import DEFAULT_MODEL, RETIRED_MODELS
 from src.db import AsyncSessionLocal, get_db
 from src.deps import verify_api_key
-from src.models import Agent, AgentVersion, CaseResult, CompareInsight, Run, TestSet
+from src.models import (
+    Agent,
+    AgentVersion,
+    CaseResult,
+    CompareInsight,
+    JudgeRubric,
+    Run,
+    TestSet,
+)
 from src.schemas import (
     CaseResultRead,
     CompareInsightContent,
@@ -26,6 +34,14 @@ from src.schemas import (
 from src.services.clustering import cluster_failures
 from src.services.diff_analyzer import explain_diff
 from src.services.exporter import export_run_md
+from src.services.manifest import (
+    DEFAULT_PROVIDER,
+    RunConfig,
+    build_manifest,
+    compute_config_hash,
+    config_from_manifest,
+    diff_config,
+)
 from src.services.runner import execute_run
 from src.services.stats import compute_stats
 
@@ -74,11 +90,42 @@ async def start_run(
                 "Edit the agent (or pick another judge) to choose a current model.",
             )
 
+    # Resolve which rubric this run pins to. Default = latest, same as the agent
+    # version. Pinning an older one is how you reproduce a historical run exactly.
+    if body.judge_rubric_id is not None:
+        rubric = await db.get(JudgeRubric, body.judge_rubric_id)
+        if rubric is None:
+            raise HTTPException(400, "judge_rubric_id does not exist")
+    else:
+        rubric = await db.scalar(
+            select(JudgeRubric).order_by(JudgeRubric.version.desc()).limit(1),
+        )
+        if rubric is None:
+            raise HTTPException(
+                500, "No judge rubric found; run `alembic upgrade head` to seed version 1.",
+            )
+
+    # The manifest is computed here, not in the runner: it describes what was
+    # *asked for*, and it must exist even if the run errors before its first case.
+    config = RunConfig(
+        provider=DEFAULT_PROVIDER,
+        model=version.model,
+        temperature=version.temperature,
+        max_tokens=version.max_tokens,
+        agent_version_id=version.id,
+        judge_provider=DEFAULT_PROVIDER,
+        judge_model=body.judge_model,
+        judge_rubric_id=rubric.id,
+        test_set_id=body.test_set_id,
+    )
+
     run = Run(
         test_set_id=body.test_set_id,
         agent_id=body.agent_id,
         agent_version_id=version.id,
         judge_model=body.judge_model,
+        judge_rubric_id=rubric.id,
+        config_hash=compute_config_hash(config),
         status="pending",
     )
     db.add(run)
@@ -94,6 +141,9 @@ async def start_run(
         agent_version_id=run.agent_version_id,
         agent_version=version.version,
         judge_model=run.judge_model,
+        judge_rubric_id=run.judge_rubric_id,
+        judge_rubric_version=rubric.version,
+        config_hash=run.config_hash,
         status=run.status,
         started_at=run.started_at,
         completed_at=run.completed_at,
@@ -111,10 +161,11 @@ async def list_runs(
     agent_id: UUID | None = None,
 ) -> list[RunListItem]:
     stmt = (
-        select(Run, TestSet.name, Agent.name, AgentVersion.version)
+        select(Run, TestSet.name, Agent.name, AgentVersion.version, JudgeRubric.version)
         .join(TestSet, TestSet.id == Run.test_set_id)
         .join(Agent, Agent.id == Run.agent_id)
         .join(AgentVersion, AgentVersion.id == Run.agent_version_id, isouter=True)
+        .join(JudgeRubric, JudgeRubric.id == Run.judge_rubric_id, isouter=True)
         .order_by(Run.started_at.desc())
     )
     if test_set_id is not None:
@@ -151,7 +202,9 @@ async def list_runs(
             agent_id=r.Run.agent_id,
             agent_name=r[2],
             agent_version=r[3],
+            judge_rubric_version=r[4],
             judge_model=r.Run.judge_model,
+            config_hash=r.Run.config_hash,
             status=r.Run.status,
             started_at=r.Run.started_at,
             completed_at=r.Run.completed_at,
@@ -175,6 +228,7 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
         if run.agent_version_id is not None
         else None
     )
+    rubric = await db.get(JudgeRubric, run.judge_rubric_id)
 
     cr_stmt = (
         select(CaseResult)
@@ -197,6 +251,28 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
     if run.failure_clusters is not None:
         clusters = [FailureCluster.model_validate(c) for c in run.failure_clusters]
 
+    # The manifest needs the pinned version for model/temperature/max_tokens. If
+    # that row is gone the honest answer is "unknown", not the agent's current
+    # settings — those may have changed since the run.
+    manifest = None
+    if version is not None:
+        manifest = build_manifest(
+            RunConfig(
+                provider=DEFAULT_PROVIDER,
+                model=version.model,
+                temperature=version.temperature,
+                max_tokens=version.max_tokens,
+                agent_version_id=version.id,
+                judge_provider=DEFAULT_PROVIDER,
+                judge_model=run.judge_model,
+                judge_rubric_id=run.judge_rubric_id,
+                test_set_id=run.test_set_id,
+            ),
+            config_hash=run.config_hash,
+            agent_version=version.version,
+            judge_rubric_version=rubric.version if rubric else None,
+        )
+
     return RunDetail(
         id=run.id,
         test_set_id=run.test_set_id,
@@ -204,6 +280,9 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
         agent_version_id=run.agent_version_id,
         agent_version=version.version if version else None,
         judge_model=run.judge_model,
+        judge_rubric_id=run.judge_rubric_id,
+        judge_rubric_version=rubric.version if rubric else None,
+        config_hash=run.config_hash,
         status=run.status,
         started_at=run.started_at,
         completed_at=run.completed_at,
@@ -214,6 +293,7 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
         test_set_name=test_set.name if test_set else "",
         test_set_domain_context=test_set.domain_context if test_set else None,
         agent_name=agent.name if agent else "",
+        manifest=manifest,
         case_results=[CaseResultRead.model_validate(cr) for cr in case_results],
         stats=stats,
         failure_clusters=clusters,
@@ -235,6 +315,15 @@ async def compare_runs(
             f"Cannot compare runs from different test sets. "
             f"Run A used test set {run_a.test_set_name}; "
             f"Run B used test set {run_b.test_set_name}.",
+        )
+    if run_a.judge_rubric_id != run_b.judge_rubric_id:
+        raise HTTPException(
+            400,
+            f"Cannot compare runs judged by different rubric versions. "
+            f"Run A used rubric v{run_a.judge_rubric_version}; "
+            f"Run B used rubric v{run_b.judge_rubric_version}. "
+            f"Scores from different rubrics are not on the same scale — "
+            f"re-judge one run against the other's rubric to compare them.",
         )
     if run_a.status != "completed" or run_b.status != "completed":
         raise HTTPException(409, "Both runs must be completed before comparison.")
@@ -264,6 +353,15 @@ async def compare_runs(
     pa = run_a.stats.pass_rate if run_a.stats else 0.0
     pb = run_b.stats.pass_rate if run_b.stats else 0.0
 
+    # Which axes actually moved (PRD §D3). Empty = same config, so any delta below
+    # is sampling noise. Two or more = the comparison cannot attribute the delta
+    # to any single change.
+    config_diff: list[str] = []
+    if run_a.manifest is not None and run_b.manifest is not None:
+        config_diff = diff_config(
+            config_from_manifest(run_a.manifest), config_from_manifest(run_b.manifest),
+        )
+
     return RunCompare(
         run_a=run_a,
         run_b=run_b,
@@ -272,6 +370,7 @@ async def compare_runs(
         cases_regressed=regressed,
         cases_unchanged=unchanged,
         cases_errored=errored,
+        config_diff=config_diff,
     )
 
 
@@ -361,6 +460,10 @@ async def explain_compare(
         raise HTTPException(404, "One or both runs not found")
     if run_a.test_set_id != run_b.test_set_id:
         raise HTTPException(400, "Cannot explain runs from different test sets.")
+    # Same refusal as /compare: the explanation is built from both runs' scores,
+    # and scores from two rubrics are not on the same scale.
+    if run_a.judge_rubric_id != run_b.judge_rubric_id:
+        raise HTTPException(400, "Cannot explain runs judged by different rubric versions.")
     if run_a.status != "completed" or run_b.status != "completed":
         raise HTTPException(409, "Both runs must be completed.")
 

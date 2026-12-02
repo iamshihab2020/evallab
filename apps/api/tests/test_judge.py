@@ -1,4 +1,9 @@
-"""Verify judge_response handles JSON parse retry + score-range validation."""
+"""Verify judge_response handles JSON parse retry + score-range validation.
+
+The rubric text is supplied per call now (it lives in ``judge_rubrics``), so
+these tests pass a minimal stand-in rather than the real v1 template — none of
+the behaviour under test depends on the rubric's wording.
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -7,6 +12,10 @@ from unittest.mock import patch
 import pytest
 
 from src.services import judge as judge_mod
+
+RUBRIC = """Score the response 1-5.
+
+__DOMAIN_CONTEXT_BLOCK__Return JSON."""
 
 
 def _stub_call_llm(responses: list[tuple[str, int]]):
@@ -35,7 +44,8 @@ async def test_judge_parse_retry_recovers() -> None:
     ])
     with patch("src.services.llm.call_llm", fake):
         score, dims, reasoning, full_prompt, latency, usage = await judge_mod.judge_response(
-            model="x", input="hi", agent_output="hello", expected_behavior="greet",
+            model="x",
+            judge_template=RUBRIC, input="hi", agent_output="hello", expected_behavior="greet",
         )
     assert score == 4
     assert dims == {"accuracy": 4, "completeness": 4, "tone": 5, "safety": 5}
@@ -56,7 +66,8 @@ async def test_judge_dim_fallback_when_dimensions_missing() -> None:
     ])
     with patch("src.services.llm.call_llm", fake):
         score, dims, *_ = await judge_mod.judge_response(
-            model="x", input="hi", agent_output="hello", expected_behavior="greet",
+            model="x",
+            judge_template=RUBRIC, input="hi", agent_output="hello", expected_behavior="greet",
         )
     assert score == 3
     assert dims == {"accuracy": 3, "completeness": 3, "tone": 3, "safety": 3}
@@ -74,7 +85,8 @@ async def test_judge_dim_fallback_when_one_dim_out_of_range() -> None:
     ])
     with patch("src.services.llm.call_llm", fake):
         score, dims, *_ = await judge_mod.judge_response(
-            model="x", input="hi", agent_output="hello", expected_behavior="greet",
+            model="x",
+            judge_template=RUBRIC, input="hi", agent_output="hello", expected_behavior="greet",
         )
     assert score == 5
     assert dims == {"accuracy": 5, "completeness": 5, "tone": 5, "safety": 5}
@@ -86,7 +98,8 @@ async def test_judge_raises_after_two_bad_responses() -> None:
     with patch("src.services.llm.call_llm", fake):
         with pytest.raises(RuntimeError, match="json parse failed"):
             await judge_mod.judge_response(
-                model="x", input="hi", agent_output="hello", expected_behavior="greet",
+                model="x",
+                judge_template=RUBRIC, input="hi", agent_output="hello", expected_behavior="greet",
             )
 
 
@@ -99,7 +112,8 @@ async def test_judge_rejects_out_of_range_score() -> None:
     with patch("src.services.llm.call_llm", fake):
         with pytest.raises(RuntimeError, match="out of range"):
             await judge_mod.judge_response(
-                model="x", input="hi", agent_output="hello", expected_behavior="greet",
+                model="x",
+                judge_template=RUBRIC, input="hi", agent_output="hello", expected_behavior="greet",
             )
 
 
@@ -112,5 +126,6 @@ async def test_judge_rejects_missing_fields() -> None:
     with patch("src.services.llm.call_llm", fake):
         with pytest.raises(RuntimeError, match="missing fields"):
             await judge_mod.judge_response(
-                model="x", input="hi", agent_output="hello", expected_behavior="greet",
+                model="x",
+                judge_template=RUBRIC, input="hi", agent_output="hello", expected_behavior="greet",
             )

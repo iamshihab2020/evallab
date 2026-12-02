@@ -148,6 +148,39 @@ def export_run_md(run: RunDetail) -> str:
     lines += [f"| {k} | {v} |" for k, v in config_rows]
     lines.append("")
 
+    # === Run manifest ======================================================
+    if run.manifest is not None:
+        m = run.manifest
+        lines += [
+            "## Run manifest",
+            "",
+            f"**`{m.config_hash_short}`** — sha256 over exactly the nine fields below.",
+            "Two runs are directly comparable when this hash differs only in the "
+            "dimension under test.",
+            "",
+            "| Hashed field | Value |",
+            "|--------------|-------|",
+            f"| provider | `{m.provider}` |",
+            f"| model | `{m.model}` |",
+            f"| temperature | `{m.temperature}` |",
+            f"| max_tokens | `{m.max_tokens}` |",
+            f"| agent_version_id | `{m.agent_version_id}`"
+            + (f" (v{m.agent_version})" if m.agent_version is not None else "")
+            + " |",
+            f"| judge_provider | `{m.judge_provider}` |",
+            f"| judge_model | `{m.judge_model}` |",
+            f"| judge_rubric_id | `{m.judge_rubric_id}`"
+            + (f" (v{m.judge_rubric_version})" if m.judge_rubric_version is not None else "")
+            + " |",
+            f"| test_set_id | `{m.test_set_id}` |",
+            "",
+            "> The hash covers configuration, not dataset contents. Test-set cases are "
+            "still editable, so an identical hash means _same setup_, not _same cases_.",
+            "",
+            f"<sub>Full hash: `{m.config_hash}`</sub>",
+            "",
+        ]
+
     # === Score distribution (visual) =======================================
     lines += [
         "## Score distribution",

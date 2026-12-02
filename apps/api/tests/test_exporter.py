@@ -12,9 +12,12 @@ from src.schemas import (
     WorstCase,
 )
 from src.services.exporter import export_run_md
+from src.services.manifest import RunConfig, build_manifest
 
 
-def _build_run(*, with_errors: bool = False, with_worst: bool = True) -> RunDetail:
+def _build_run(
+    *, with_errors: bool = False, with_worst: bool = True, with_manifest: bool = True,
+) -> RunDetail:
     started = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
     completed = datetime(2026, 5, 1, 12, 3, 30, tzinfo=UTC)
     run_id = uuid4()
@@ -82,13 +85,36 @@ def _build_run(*, with_errors: bool = False, with_worst: bool = True) -> RunDeta
         ] if with_worst else [],
     )
 
+    test_set_id = uuid4()
+    agent_version_id = uuid4()
+    judge_rubric_id = uuid4()
+    config = RunConfig(
+        provider="groq",
+        model="llama-3.3-70b-versatile",
+        temperature=0.7,
+        max_tokens=512,
+        agent_version_id=agent_version_id,
+        judge_provider="groq",
+        judge_model="llama-3.3-70b-versatile",
+        judge_rubric_id=judge_rubric_id,
+        test_set_id=test_set_id,
+    )
+    manifest = (
+        build_manifest(config, agent_version=1, judge_rubric_version=1)
+        if with_manifest
+        else None
+    )
+
     return RunDetail(
         id=run_id,
-        test_set_id=uuid4(),
+        test_set_id=test_set_id,
         agent_id=uuid4(),
-        agent_version_id=uuid4(),
+        agent_version_id=agent_version_id,
         agent_version=1,
         judge_model="llama-3.3-70b-versatile",
+        judge_rubric_id=judge_rubric_id,
+        judge_rubric_version=1,
+        config_hash=manifest.config_hash if manifest else None,
         status="completed",
         started_at=started,
         completed_at=completed,
@@ -98,6 +124,7 @@ def _build_run(*, with_errors: bool = False, with_worst: bool = True) -> RunDeta
         error=None,
         test_set_name="SMS Support",
         agent_name="Concise Agent",
+        manifest=manifest,
         case_results=case_results,
         stats=stats,
         failure_clusters=None,
@@ -162,3 +189,30 @@ def test_export_handles_incomplete_run() -> None:
     )
     md = export_run_md(incomplete)
     assert "not completed yet" in md
+
+
+def test_export_includes_the_run_manifest() -> None:
+    run = _build_run()
+    md = export_run_md(run)
+    assert run.manifest is not None
+    assert "## Run manifest" in md
+    # The short hash is what a reader compares at a glance; the full one has to be
+    # present too, or the export cannot be used to reproduce anything.
+    assert f"**`{run.manifest.config_hash_short}`**" in md
+    assert run.manifest.config_hash in md
+    # Every hashed field is named, so the export says what the digest covers.
+    for field in ("provider", "model", "temperature", "max_tokens", "agent_version_id",
+                  "judge_provider", "judge_model", "judge_rubric_id", "test_set_id"):
+        assert f"| {field} |" in md
+
+
+def test_export_manifest_states_the_dataset_caveat() -> None:
+    """The hash covers config, not cases. An export that implies otherwise is wrong."""
+    md = export_run_md(_build_run())
+    assert "not dataset contents" in md
+
+
+def test_export_omits_manifest_when_config_is_unrecoverable() -> None:
+    md = export_run_md(_build_run(with_manifest=False))
+    assert "## Run manifest" not in md
+    assert "## Configuration" in md
