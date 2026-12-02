@@ -7,7 +7,8 @@ class Settings(BaseSettings):
     DATABASE_URL: str = ""
     GROQ_API_KEY: str = ""
     EVALLAB_API_KEY: str = ""
-    CORS_ORIGINS: str = "http://localhost:3000"
+    # Matches the frontend dev server port in apps/web/package.json.
+    CORS_ORIGINS: str = "http://localhost:3030"
 
     def cors_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
