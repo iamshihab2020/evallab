@@ -19,11 +19,11 @@ The build plan, schemas, API design, and rationale live in [SPEC.md](./SPEC.md).
 
 | Layer | Choice |
 |---|---|
-| Frontend | Next.js 15 (App Router) + TypeScript + TailwindCSS + shadcn/ui |
+| Frontend | Next.js 16 (App Router) + TypeScript + TailwindCSS + shadcn/ui |
 | Backend | FastAPI (Python 3.11+), `uv` for package management |
-| Database | PostgreSQL — Neon in prod, local Postgres via `docker-compose` in dev |
+| Database | PostgreSQL — Neon in prod, a Neon dev branch in dev (no docker-compose) |
 | ORM / migrations | SQLAlchemy 2.0 (async) + Alembic |
-| LLM provider | Groq (`llama-3.3-70b-versatile` for both agent-under-test and judge) |
+| LLM provider | Groq (`openai/gpt-oss-120b` for both agent-under-test and judge; `llama-3.3-70b-versatile` was retired 2026-08-16) |
 | State | TanStack Query v5 |
 | Forms | React Hook Form + Zod |
 | Icons | Lucide React |
@@ -37,7 +37,7 @@ If you think a different choice is better, mention it once but **default to the 
 
 These aren't preferences — they decide design.
 
-- **Groq: 30 RPM / 6k TPM / 1k RPD.** The runner caps itself at **28 RPM** via a token-bucket limiter and retries 429 with exponential backoff (1, 2, 4, 8 s, max 4 retries). A 30-case run = 60 LLM calls ≈ 2-3 min minimum. See SPEC §"The LLM client".
+- **Groq: 30 RPM / 1k RPD** (TPM/TPD vary by model and plan — check console.groq.com/docs/rate-limits). The runner caps itself at **28 RPM** via a token-bucket limiter and retries transient failures (429, 5xx, timeouts) with jittered exponential backoff, max 4 attempts. Groq retires models on a schedule: the default lives in `apps/api/src/config.py` and `apps/web/src/lib/models.ts`, and should only ever be a Production (not Preview) model. A 30-case run = 60 LLM calls ≈ 2-3 min minimum. See SPEC §"The LLM client".
 - **Render free tier sleeps after 15 min idle**, cold start 30-90 s. Frontend must show a wake-up banner; first paint fires `/api/v1/health` immediately. See `components/wake-up-banner.tsx` once built.
 - **Neon free tier auto-suspends after 5 min idle**, wake ≈ 1-3 s. Invisible in normal use, but the Postgres URL **must use the `postgresql+asyncpg://` scheme** (not the default `postgresql://`) so SQLAlchemy uses the async driver.
 
@@ -67,9 +67,9 @@ No user accounts. If the env var `EVALLAB_API_KEY` is set on the backend, every 
 # Backend (from apps/api)
 uv sync
 cp .env.example .env  # fill DATABASE_URL (Neon dev branch) and GROQ_API_KEY
-alembic upgrade head
-python -m src.seeds.sms_support_v1   # optional seed
-uv run uvicorn src.main:app --reload
+uv run alembic upgrade head
+uv run python -m src.seeds.sms_support_v1   # optional; seeds also auto-load on startup
+uv run uvicorn src.main:app --reload --port 8080
 
 # Frontend (from apps/web)
 pnpm install
@@ -77,7 +77,7 @@ cp .env.local.example .env.local
 pnpm dev
 ```
 
-Open <http://localhost:3000>.
+Open <http://localhost:3030> (the API runs on :8080; `bash dev.sh` starts both).
 
 ---
 
@@ -87,8 +87,7 @@ Open <http://localhost:3000>.
 EvalLab/
 ├── SPEC.md           # authoritative build plan
 ├── CLAUDE.md         # this file
-├── README.md         # placeholder until Stage 6
-├── docker-compose.yml
+├── README.md         # public walkthrough
 ├── apps/
 │   ├── api/          # FastAPI + SQLAlchemy + Alembic + Groq client
 │   └── web/          # Next.js 15 + shadcn/ui

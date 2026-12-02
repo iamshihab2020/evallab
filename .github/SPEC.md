@@ -1208,7 +1208,7 @@ NEXT_PUBLIC_API_KEY=
 - ❌ Real-time collaboration
 - ❌ Webhook notifications
 - ❌ Public sharing of runs (mentioned in "How I'd evolve")
-- ❌ Dark mode toggle (pick one and ship)
+- ❌ Dark mode toggle (pick one and ship) — *exception: a light/dark toggle shipped in the v1 polish pass and is kept; no further theming work*
 - ❌ Charts beyond the basic distribution bar
 - ❌ Judge calibration UI (mentioned in "Limitations")
 
