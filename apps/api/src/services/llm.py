@@ -1,13 +1,21 @@
-"""Groq client wrapper: token-bucket rate limiter + retry on 429."""
+"""Groq client wrapper: token-bucket rate limiter + retry on transient failures."""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import random
 import time
 from typing import Any
 
-from openai import AsyncOpenAI, RateLimitError
+import httpx
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    AsyncOpenAI,
+    InternalServerError,
+    RateLimitError,
+)
 
 from ..config import settings
 
@@ -36,6 +44,22 @@ class RateLimiter:
             await asyncio.sleep(max(wait_for, 0.05))
 
 
+MAX_ATTEMPTS = 4
+
+# A 70B judge call at max_tokens=800 can legitimately run for tens of seconds, so
+# the read timeout is generous. The connect timeout is short: a socket that will
+# not open in 10s will not open.
+_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+
+# Transient by nature — worth another attempt. Deliberately excludes the 4xx
+# family: retrying a bad request or a bad key just spends quota re-failing.
+RETRYABLE: tuple[type[Exception], ...] = (
+    RateLimitError,
+    APITimeoutError,
+    APIConnectionError,
+    InternalServerError,
+)
+
 _rate_limiter = RateLimiter(rpm=28)
 _client: AsyncOpenAI | None = None
 
@@ -48,6 +72,11 @@ def _get_client() -> AsyncOpenAI:
         _client = AsyncOpenAI(
             api_key=settings.GROQ_API_KEY,
             base_url="https://api.groq.com/openai/v1",
+            timeout=_TIMEOUT,
+            # The retry loop below is ours. Leaving the SDK's default of 2 on
+            # would silently multiply every attempt (4 x 3 = 12 requests), and
+            # those extra requests would be invisible to the rate limiter.
+            max_retries=0,
         )
     return _client
 
@@ -96,11 +125,13 @@ async def call_llm(
     Returns ``(content, latency_ms, usage)`` where ``usage`` is
     ``{"prompt_tokens": int, "completion_tokens": int}``.
     """
-    await _rate_limiter.acquire()
     client = _get_client()
 
     last_err: Exception | None = None
-    for attempt in range(4):
+    for attempt in range(MAX_ATTEMPTS):
+        # Acquired per attempt, not once per call: a retry is another request on
+        # the wire, and the limiter is the only thing keeping us under 30 RPM.
+        await _rate_limiter.acquire()
         start = time.monotonic()
         try:
             kwargs: dict[str, Any] = {
@@ -126,18 +157,25 @@ async def call_llm(
                 usage["prompt_tokens"], usage["completion_tokens"],
             )
             return content, latency_ms, usage
-        except RateLimitError as e:
+        except RETRYABLE as e:
             last_err = e
-            backoff = 2 ** attempt  # 1, 2, 4, 8
-            logger.warning(
-                "call_llm 429 model=%s attempt=%d backoff_s=%d",
-                model, attempt, backoff,
-            )
-            if attempt == 3:
+            if attempt == MAX_ATTEMPTS - 1:
+                logger.warning(
+                    "call_llm giving up model=%s attempts=%d err=%s",
+                    model, MAX_ATTEMPTS, type(e).__name__,
+                )
                 break
+            # Jitter matters here: runner.py runs MAX_CONCURRENT_CASES coroutines,
+            # and an un-jittered 1/2/4/8 ladder makes all of them retry in lockstep
+            # and collide again on the same tick.
+            backoff = 2**attempt + random.uniform(0, 0.5)
+            logger.warning(
+                "call_llm retry model=%s attempt=%d err=%s backoff_s=%.2f",
+                model, attempt, type(e).__name__, backoff,
+            )
             await asyncio.sleep(backoff)
 
-    raise RuntimeError(f"call_llm failed after 4 attempts: {last_err}")
+    raise RuntimeError(f"call_llm failed after {MAX_ATTEMPTS} attempts: {last_err}")
 
 
 async def call_llm_json(
