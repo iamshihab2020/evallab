@@ -49,3 +49,8 @@ pnpm-debug.log*
 
 # Claude Code local state
 .claude/settings.local.json
+
+# Private notes (not for the public repo)
+AI_CAPABILITY_AUDIT.md
+PRD.md
+plans/v2/
