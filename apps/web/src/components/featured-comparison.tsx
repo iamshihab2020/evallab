@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 
 import { api } from "@/lib/api";
+import { pctDelta, toPct } from "@/lib/format";
 import type { RunCompare, RunListItem } from "@/lib/types";
 
 // Pinstripe of dimensions the compare layer also uses. Keep in sync with
@@ -91,9 +92,9 @@ export function FeaturedComparison() {
   const dimsB = data?.run_b.stats?.per_dimension ?? null;
   const showDims = !!(dimsA && dimsB);
 
-  const aPct = Math.round((pair.a.pass_rate ?? 0) * 100);
-  const bPct = Math.round((pair.b.pass_rate ?? 0) * 100);
-  const deltaPct = Math.round(pair.delta * 100);
+  const aPct = toPct(pair.a.pass_rate ?? 0);
+  const bPct = toPct(pair.b.pass_rate ?? 0);
+  const deltaPct = pctDelta(pair.a.pass_rate ?? 0, pair.b.pass_rate ?? 0);
 
   // Editorial framing line. Reuses what we know about the pair without
   // burning an LLM call — the compare insight is one click away if the user
@@ -262,7 +263,7 @@ function DeltaBlock({ pct }: { pct: number }) {
         </span>
         <span className="font-mono text-sm tabular-nums">
           {isPositive ? "+" : ""}
-          {pct}%
+          {pct} pts
         </span>
       </div>
       <span aria-hidden className="hidden lg:block h-8 w-px bg-border" />

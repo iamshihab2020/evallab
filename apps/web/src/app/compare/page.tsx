@@ -32,6 +32,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
+import { pctDelta, toPct } from "@/lib/format";
 import type {
   CaseResult,
   CompareInsight,
@@ -214,7 +215,7 @@ function CompareView({ data }: { data: RunCompare }) {
 
   const pa = data.run_a.stats?.pass_rate ?? 0;
   const pb = data.run_b.stats?.pass_rate ?? 0;
-  const delta = data.pass_rate_delta;
+  const delta = pctDelta(pa, pb);
   const deltaColor = delta > 0 ? "text-foreground" : delta < 0 ? "text-destructive" : "text-muted-foreground";
 
   const aBy = new Map(data.run_a.case_results.map((c) => [c.test_case_id, c]));
@@ -238,13 +239,14 @@ function CompareView({ data }: { data: RunCompare }) {
         <p className="eyebrow">Pass-rate delta</p>
         <p className="mt-3 text-3xl sm:text-4xl font-light tracking-tight tabular-nums">
           <span className="text-muted-foreground text-base mr-2">A</span>
-          {(pa * 100).toFixed(0)}%
+          {toPct(pa)}%
           <span className="mx-3 text-muted-foreground/40">·</span>
           <span className="text-muted-foreground text-base mr-2">B</span>
-          {(pb * 100).toFixed(0)}%
+          {toPct(pb)}%
           <span className="mx-3 text-muted-foreground/40">·</span>
           <span className={deltaColor}>
-            Δ {delta > 0 ? "+" : ""}{(delta * 100).toFixed(0)}%
+            Δ {delta > 0 ? "+" : ""}{delta}
+            <span className="text-muted-foreground text-base ml-1.5">pts</span>
           </span>
         </p>
       </div>
@@ -478,7 +480,7 @@ function RunStatsCard({
       {s && (
         <>
           <div className="text-2xl font-semibold tabular-nums">
-            {(s.pass_rate * 100).toFixed(0)}%
+            {toPct(s.pass_rate)}%
           </div>
           <div className="text-sm text-muted-foreground">
             avg {s.avg_score.toFixed(2)} · {s.successful_cases}/{s.total_cases} scored

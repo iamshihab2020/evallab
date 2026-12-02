@@ -10,3 +10,21 @@ export function formatDateTime(iso: string): string {
     return iso;
   }
 }
+
+// Pass rates are shown to one decimal: with 30 cases each case moves the rate
+// by 3.3 points, so whole percents hide real differences.
+const tenths = (rate: number) => Math.round(rate * 1000);
+
+/** A 0-1 rate as a percentage number: 0.6333 -> 63.3, 0.6 -> 60. */
+export function toPct(rate: number): number {
+  return tenths(rate) / 10;
+}
+
+/**
+ * B minus A in percentage points, taken from the rounded values toPct() shows,
+ * so the three numbers on screen always add up. From the raw rates, 19/30 vs
+ * 20/30 reads 63.3 / 66.7 / +3.3; this gives +3.4.
+ */
+export function pctDelta(a: number, b: number): number {
+  return (tenths(b) - tenths(a)) / 10;
+}
