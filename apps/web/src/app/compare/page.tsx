@@ -37,6 +37,7 @@ import { formatPct, pctDelta } from "@/lib/format";
 import type {
   CaseResult,
   CompareInsight,
+  PassFlipTest,
   RunCompare,
   RunListItem,
 } from "@/lib/types";
@@ -180,6 +181,42 @@ function ComparePicker() {
   );
 }
 
+/**
+ * Is the delta more than noise? Only cases whose pass/fail flipped carry
+ * information, so the test (and the sentence) is about those flips.
+ */
+function SignificanceLine({ test }: { test: PassFlipTest }) {
+  const p = test.p_value < 0.001 ? "p < 0.001" : `p = ${test.p_value.toFixed(3)}`;
+  const flips = test.flipped_to_pass + test.flipped_to_fail;
+  const verdict =
+    test.verdict === "likely_real"
+      ? { label: "Likely real", variant: "outline" as const }
+      : test.verdict === "inconclusive"
+        ? { label: "Inconclusive", variant: "default" as const }
+        : { label: "No flips", variant: "default" as const };
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <Badge variant={verdict.variant}>{verdict.label}</Badge>
+      {flips === 0 ? (
+        <span>
+          No case changed between pass and fail across {test.paired_cases}{" "}
+          paired cases, so the pass rates cannot differ beyond noise.
+        </span>
+      ) : (
+        <span>
+          {test.flipped_to_pass} {test.flipped_to_pass === 1 ? "case" : "cases"}{" "}
+          went fail → pass and {test.flipped_to_fail} went pass → fail, of{" "}
+          {test.paired_cases} paired cases (exact sign test, {p}
+          {test.verdict === "inconclusive"
+            ? `; could be noise at α = ${test.alpha}`
+            : ""}
+          ).
+        </span>
+      )}
+    </div>
+  );
+}
+
 function CompareEmptyState({ completedCount }: { completedCount: number }) {
   return (
     <div className="rounded-lg border border-dashed border-border p-10 text-center fade-up space-y-3">
@@ -294,6 +331,7 @@ function CompareView({ data }: { data: RunCompare }) {
             <span className="text-muted-foreground text-base ml-1.5">pts</span>
           </span>
         </p>
+        {data.significance && <SignificanceLine test={data.significance} />}
       </div>
 
       <SameAgentVersionBanner runA={data.run_a} runB={data.run_b} />

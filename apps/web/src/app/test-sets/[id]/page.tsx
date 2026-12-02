@@ -677,7 +677,7 @@ function DeleteCaseButton({
           <DialogTitle>Delete case?</DialogTitle>
           <DialogDescription>
             This removes case #{testCase.position} from the test set. A case
-            that already has run results can&apos;t be deleted.
+            that already has run results can’t be deleted.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

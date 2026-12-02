@@ -30,6 +30,7 @@ import {
 import { motion } from "motion/react";
 
 import { PageHeader } from "@/components/page-header";
+import { RejudgeDialog, RetryCasesButton } from "@/components/run-actions";
 import { api } from "@/lib/api";
 import { downloadFile } from "@/lib/download";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -111,7 +112,9 @@ export default function RunDetailPage() {
           </span>
         }
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <RetryCasesButton run={data} />
+            <RejudgeDialog run={data} />
             {data.status === "completed" && (
               <Button asChild variant="outline">
                 <Link href={`/runs/${data.id}/calibrate`}>Calibrate judge</Link>
@@ -175,7 +178,20 @@ export default function RunDetailPage() {
           />
           <MetaItem
             label="Judge"
-            value={<span className="font-mono">{data.judge_model}</span>}
+            value={
+              <span className="inline-flex flex-wrap items-baseline gap-2">
+                <span className="font-mono">{data.judge_model}</span>
+                {data.source_run_id && (
+                  <Link
+                    href={`/runs/${data.source_run_id}`}
+                    className="lime-underline text-muted-foreground"
+                    title="This run scored another run's stored outputs; the agent was not called again."
+                  >
+                    re-judge of {data.source_run_id.slice(0, 8)}
+                  </Link>
+                )}
+              </span>
+            }
           />
           <MetaItem
             label="Started"

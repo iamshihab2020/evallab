@@ -1,14 +1,26 @@
-"""Run executor: orchestrates one full eval run with concurrency + per-case error isolation."""
+"""Run executor: orchestrates one eval run with concurrency + per-case error isolation.
+
+Two entry points share the same bookkeeping:
+
+- ``execute_run`` calls the agent, then the judge, for each case.
+- ``execute_rejudge`` scores the stored agent outputs of a source run with this
+  run's judge. It never calls the agent, so it costs judge calls only.
+
+Both accept ``only_case_ids`` so a finished run can retry just the cases that
+errored or never ran, instead of being re-run from scratch.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
 from src.models import Agent, AgentVersion, CaseResult, JudgeRubric, Run, TestSet
@@ -20,9 +32,148 @@ logger = logging.getLogger(__name__)
 
 MAX_CONCURRENT_CASES = 5
 
+SessionFactory = async_sessionmaker[AsyncSession]
 
-async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # type: ignore[type-arg]
-    """Execute a run end-to-end. Per-case errors don't fail the run."""
+
+@dataclass(frozen=True)
+class _JudgeSetup:
+    judge_model: str
+    judge_template: str
+    domain_context: str | None
+
+
+def _error_text(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {str(exc)[:500]}"
+
+
+async def _judge_into(
+    setup: _JudgeSetup,
+    result_kwargs: dict[str, object],
+    *,
+    case_input: str,
+    agent_output: str,
+    expected: str,
+) -> None:
+    """Score one output and add the judge fields to ``result_kwargs``. May raise."""
+    (
+        score,
+        dim_scores,
+        reasoning,
+        judge_full_prompt,
+        judge_latency,
+        judge_usage,
+    ) = await judge_response(
+        model=setup.judge_model,
+        judge_template=setup.judge_template,
+        input=case_input,
+        agent_output=agent_output,
+        expected_behavior=expected,
+        domain_context=setup.domain_context,
+    )
+    result_kwargs.update(
+        judge_prompt_sent=judge_full_prompt,
+        judge_score=score,
+        judge_reasoning=reasoning,
+        judge_latency_ms=judge_latency,
+        judge_input_tokens=judge_usage["prompt_tokens"],
+        judge_output_tokens=judge_usage["completion_tokens"],
+        dim_accuracy=dim_scores["accuracy"],
+        dim_completeness=dim_scores["completeness"],
+        dim_tone=dim_scores["tone"],
+        dim_safety=dim_scores["safety"],
+    )
+
+
+async def _record(
+    db_factory: SessionFactory,
+    run_id: UUID,
+    result_kwargs: dict[str, object],
+    errored: bool,
+) -> None:
+    async with db_factory() as db:
+        db.add(CaseResult(**result_kwargs))
+        stmt = (
+            update(Run)
+            .where(Run.id == run_id)
+            .values(
+                completed_cases=Run.completed_cases + 1,
+                errored_cases=Run.errored_cases + (1 if errored else 0),
+            )
+        )
+        await db.execute(stmt)
+        await db.commit()
+
+
+async def _run_cases(
+    db_factory: SessionFactory,
+    run_id: UUID,
+    case_ids: list[UUID],
+    process: Callable[[UUID], Awaitable[tuple[dict[str, object], str | None]]],
+) -> list[str]:
+    """Process each case under the concurrency cap; return the per-case errors."""
+    semaphore = asyncio.Semaphore(MAX_CONCURRENT_CASES)
+    case_errors: list[str] = []
+
+    async def one(case_id: UUID) -> None:
+        async with semaphore:
+            result_kwargs, error = await process(case_id)
+            if error is not None:
+                result_kwargs["error"] = error
+                case_errors.append(error)
+                logger.warning("run %s case %s errored: %s", run_id, case_id, error)
+            await _record(db_factory, run_id, result_kwargs, error is not None)
+
+    await asyncio.gather(*(one(cid) for cid in case_ids))
+    return case_errors
+
+
+async def _finish(
+    db_factory: SessionFactory,
+    run_id: UUID,
+    *,
+    scored_before: int,
+    attempted: int,
+    case_errors: list[str],
+) -> None:
+    # A run where nothing was scored measured nothing (typically a provider
+    # outage or an exhausted quota). Calling it "completed" would show a 0% pass
+    # rate that looks like a real, terrible result.
+    all_errored = scored_before == 0 and len(case_errors) == attempted
+    async with db_factory() as db:
+        run = await db.get(Run, run_id)
+        if run is not None:
+            if all_errored:
+                run.status = "failed"
+                run.error = (
+                    f"All {run.total_cases} cases errored, so nothing was scored. "
+                    f"First error: {case_errors[0]}"
+                )
+            else:
+                run.status = "completed"
+            run.completed_at = datetime.now(UTC)
+            await db.commit()
+    logger.info("run %s %s", run_id, "failed" if all_errored else "completed")
+
+
+async def _fail(db_factory: SessionFactory, run_id: UUID, message: str) -> None:
+    try:
+        async with db_factory() as db:
+            run = await db.get(Run, run_id)
+            if run is not None:
+                run.status = "failed"
+                run.error = message
+                run.completed_at = datetime.now(UTC)
+                await db.commit()
+    except Exception:
+        logger.exception("failed to mark run %s as failed", run_id)
+
+
+async def execute_run(
+    run_id: UUID,
+    db_factory: SessionFactory,
+    only_case_ids: set[UUID] | None = None,
+) -> None:
+    """Execute a run end-to-end, or only ``only_case_ids``. Per-case errors don't fail it."""
     try:
         async with db_factory() as db:
             run = await db.get(Run, run_id)
@@ -55,6 +206,8 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
                 return
 
             cases = list(test_set.cases)
+            if only_case_ids is not None:
+                cases = [c for c in cases if c.id in only_case_ids]
             if not cases:
                 # POST /runs refuses empty test sets; this guards a set emptied
                 # between the request and the background task starting.
@@ -63,137 +216,170 @@ async def execute_run(run_id: UUID, db_factory: async_sessionmaker) -> None:  # 
                 run.completed_at = datetime.now(UTC)
                 await db.commit()
                 return
+            scored_before = run.completed_cases - run.errored_cases
             run.status = "running"
-            run.total_cases = len(cases)
+            if only_case_ids is None:
+                run.total_cases = len(cases)
             await db.commit()
 
-            judge_model = run.judge_model
-            judge_template = rubric.system_template
+            setup = _JudgeSetup(
+                judge_model=run.judge_model,
+                judge_template=rubric.system_template,
+                domain_context=test_set.domain_context,
+            )
             agent_system = version.system_prompt
             agent_model = version.model
             agent_temp = version.temperature
             agent_max_tokens = version.max_tokens
-            domain_context = test_set.domain_context
-            case_payloads = [(c.id, c.input, c.expected_behavior) for c in cases]
+            payloads = {c.id: (c.input, c.expected_behavior) for c in cases}
 
-        semaphore = asyncio.Semaphore(MAX_CONCURRENT_CASES)
-        # Per-case error messages, kept locally so the final status can tell a
-        # run with some failed cases from one where nothing was measured.
-        case_errors: list[str] = []
+        async def process(case_id: UUID) -> tuple[dict[str, object], str | None]:
+            case_input, expected = payloads[case_id]
+            result_kwargs: dict[str, object] = {"run_id": run_id, "test_case_id": case_id}
+            # Agent first, then judge, recorded separately so the agent's token
+            # spend is kept even when the judge later errors. Costs reflect what
+            # the run actually spent, not what it usefully measured.
+            try:
+                agent_output, agent_latency, agent_usage = await call_llm(
+                    model=agent_model,
+                    system=agent_system,
+                    user=case_input,
+                    temperature=agent_temp,
+                    max_tokens=agent_max_tokens,
+                )
+            except Exception as ae:
+                return result_kwargs, _error_text(ae)
+            result_kwargs.update(
+                agent_prompt_sent=f"SYSTEM:\n{agent_system}\n\nUSER:\n{case_input}",
+                agent_output=agent_output,
+                agent_latency_ms=agent_latency,
+                agent_input_tokens=agent_usage["prompt_tokens"],
+                agent_output_tokens=agent_usage["completion_tokens"],
+            )
+            try:
+                await _judge_into(
+                    setup,
+                    result_kwargs,
+                    case_input=case_input,
+                    agent_output=agent_output,
+                    expected=expected,
+                )
+            except Exception as je:
+                return result_kwargs, _error_text(je)
+            return result_kwargs, None
 
-        async def run_one_case(case_id: UUID, case_input: str, expected: str) -> None:
-            async with semaphore:
-                agent_full_prompt = f"SYSTEM:\n{agent_system}\n\nUSER:\n{case_input}"
-                errored = False
-                result_kwargs: dict[str, object] = {
-                    "run_id": run_id,
-                    "test_case_id": case_id,
-                }
-                # Two nested try blocks so we can capture the agent's token
-                # spend even when the judge call later errors. Costs reflect what
-                # the run actually spent, not what it usefully measured.
-                try:
-                    agent_output, agent_latency, agent_usage = await call_llm(
-                        model=agent_model,
-                        system=agent_system,
-                        user=case_input,
-                        temperature=agent_temp,
-                        max_tokens=agent_max_tokens,
-                    )
-                    result_kwargs.update(
-                        agent_prompt_sent=agent_full_prompt,
-                        agent_output=agent_output,
-                        agent_latency_ms=agent_latency,
-                        agent_input_tokens=agent_usage["prompt_tokens"],
-                        agent_output_tokens=agent_usage["completion_tokens"],
-                    )
-                    try:
-                        (
-                            score,
-                            dim_scores,
-                            reasoning,
-                            judge_full_prompt,
-                            judge_latency,
-                            judge_usage,
-                        ) = await judge_response(
-                            model=judge_model,
-                            judge_template=judge_template,
-                            input=case_input,
-                            agent_output=agent_output,
-                            expected_behavior=expected,
-                            domain_context=domain_context,
-                        )
-                        result_kwargs.update(
-                            judge_prompt_sent=judge_full_prompt,
-                            judge_score=score,
-                            judge_reasoning=reasoning,
-                            judge_latency_ms=judge_latency,
-                            judge_input_tokens=judge_usage["prompt_tokens"],
-                            judge_output_tokens=judge_usage["completion_tokens"],
-                            dim_accuracy=dim_scores["accuracy"],
-                            dim_completeness=dim_scores["completeness"],
-                            dim_tone=dim_scores["tone"],
-                            dim_safety=dim_scores["safety"],
-                        )
-                    except Exception as je:
-                        errored = True
-                        err_str = f"{type(je).__name__}: {str(je)[:500]}"
-                        result_kwargs["error"] = err_str
-                        logger.warning("case %s judge errored: %s", case_id, err_str)
-                except Exception as ae:
-                    errored = True
-                    err_str = f"{type(ae).__name__}: {str(ae)[:500]}"
-                    result_kwargs["error"] = err_str
-                    logger.warning("case %s agent errored: %s", case_id, err_str)
-
-                if errored:
-                    case_errors.append(str(result_kwargs["error"]))
-
-                async with db_factory() as db:
-                    db.add(CaseResult(**result_kwargs))
-                    stmt = (
-                        update(Run)
-                        .where(Run.id == run_id)
-                        .values(
-                            completed_cases=Run.completed_cases + 1,
-                            errored_cases=Run.errored_cases + (1 if errored else 0),
-                        )
-                    )
-                    await db.execute(stmt)
-                    await db.commit()
-
-        await asyncio.gather(
-            *(run_one_case(cid, text, exp) for cid, text, exp in case_payloads),
+        case_errors = await _run_cases(db_factory, run_id, list(payloads), process)
+        await _finish(
+            db_factory,
+            run_id,
+            scored_before=scored_before,
+            attempted=len(payloads),
+            case_errors=case_errors,
         )
-
-        # A run where every case errored measured nothing (typically a provider
-        # outage or an exhausted quota). Calling it "completed" would show a 0%
-        # pass rate that looks like a real, terrible result.
-        all_errored = len(case_errors) == len(case_payloads)
-        async with db_factory() as db:
-            run = await db.get(Run, run_id)
-            if run is not None:
-                if all_errored:
-                    run.status = "failed"
-                    run.error = (
-                        f"All {len(case_payloads)} cases errored, so nothing was scored. "
-                        f"First error: {case_errors[0]}"
-                    )
-                else:
-                    run.status = "completed"
-                run.completed_at = datetime.now(UTC)
-                await db.commit()
-        logger.info("run %s %s", run_id, "failed" if all_errored else "completed")
 
     except Exception as e:
         logger.exception("execute_run %s outer failure", run_id)
-        try:
-            async with db_factory() as db:
-                run = await db.get(Run, run_id)
-                if run is not None:
-                    run.status = "failed"
-                    run.error = f"{type(e).__name__}: {str(e)[:500]}"
-                    run.completed_at = datetime.now(UTC)
-                    await db.commit()
-        except Exception:
-            logger.exception("failed to mark run %s as failed", run_id)
+        await _fail(db_factory, run_id, _error_text(e))
+
+
+@dataclass(frozen=True)
+class _StoredOutput:
+    case_input: str
+    expected: str
+    agent_prompt_sent: str | None
+    agent_output: str | None
+    agent_latency_ms: int | None
+
+
+async def execute_rejudge(
+    run_id: UUID,
+    source_run_id: UUID,
+    db_factory: SessionFactory,
+    only_case_ids: set[UUID] | None = None,
+) -> None:
+    """Score the source run's stored outputs with this run's judge and rubric."""
+    try:
+        async with db_factory() as db:
+            run = await db.get(Run, run_id)
+            if run is None:
+                logger.error("execute_rejudge: run %s not found", run_id)
+                return
+            rubric = await db.get(JudgeRubric, run.judge_rubric_id)
+            test_set = await db.get(TestSet, run.test_set_id)
+            source_results = list(
+                (
+                    await db.scalars(
+                        select(CaseResult)
+                        .options(selectinload(CaseResult.test_case))
+                        .where(CaseResult.run_id == source_run_id),
+                    )
+                ).all(),
+            )
+            if rubric is None or test_set is None or not source_results:
+                run.status = "failed"
+                run.error = "Judge rubric, test set, or the source run's results not found"
+                run.completed_at = datetime.now(UTC)
+                await db.commit()
+                return
+
+            outputs = {
+                cr.test_case_id: _StoredOutput(
+                    case_input=cr.test_case.input if cr.test_case else "",
+                    expected=cr.test_case.expected_behavior if cr.test_case else "",
+                    agent_prompt_sent=cr.agent_prompt_sent,
+                    agent_output=cr.agent_output,
+                    agent_latency_ms=cr.agent_latency_ms,
+                )
+                for cr in source_results
+                if only_case_ids is None or cr.test_case_id in only_case_ids
+            }
+            scored_before = run.completed_cases - run.errored_cases
+            run.status = "running"
+            if only_case_ids is None:
+                run.total_cases = len(outputs)
+            await db.commit()
+
+            setup = _JudgeSetup(
+                judge_model=run.judge_model,
+                judge_template=rubric.system_template,
+                domain_context=test_set.domain_context,
+            )
+
+        async def process(case_id: UUID) -> tuple[dict[str, object], str | None]:
+            out = outputs[case_id]
+            # The agent fields are copied so the case reads the same as in the
+            # source run. Agent token counts are left empty: this run never called
+            # the agent, so it spent nothing there.
+            result_kwargs: dict[str, object] = {
+                "run_id": run_id,
+                "test_case_id": case_id,
+                "agent_prompt_sent": out.agent_prompt_sent,
+                "agent_output": out.agent_output,
+                "agent_latency_ms": out.agent_latency_ms,
+            }
+            if out.agent_output is None:
+                return result_kwargs, "The source run has no agent output for this case."
+            try:
+                await _judge_into(
+                    setup,
+                    result_kwargs,
+                    case_input=out.case_input,
+                    agent_output=out.agent_output,
+                    expected=out.expected,
+                )
+            except Exception as je:
+                return result_kwargs, _error_text(je)
+            return result_kwargs, None
+
+        case_errors = await _run_cases(db_factory, run_id, list(outputs), process)
+        await _finish(
+            db_factory,
+            run_id,
+            scored_before=scored_before,
+            attempted=len(outputs),
+            case_errors=case_errors,
+        )
+
+    except Exception as e:
+        logger.exception("execute_rejudge %s outer failure", run_id)
+        await _fail(db_factory, run_id, _error_text(e))

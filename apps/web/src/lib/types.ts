@@ -132,6 +132,8 @@ export type Run = {
   completed_cases: number;
   errored_cases: number;
   error: string | null;
+  // Set on a re-judged run: the run whose stored agent outputs it scored.
+  source_run_id: string | null;
 };
 
 export type RunListItem = Run & {
@@ -185,6 +187,11 @@ export type RunCalibration = {
   scored_cases: number;
   percent_agreement: number;
   cohens_kappa: number | null;
+  /** Quadratic-weighted kappa: near-misses on the 1-5 scale cost little. */
+  weighted_kappa: number | null;
+  /** 95% bootstrap interval; null below 10 scored cases. */
+  weighted_kappa_ci_low: number | null;
+  weighted_kappa_ci_high: number | null;
   confusion_matrix: Record<string, Record<string, number>>;
   items: CalibrationItem[];
 };
@@ -303,4 +310,15 @@ export type RunCompare = {
   // Hashed config fields that differ. Empty = identical setups, so any delta is
   // noise. More than one = the comparison cannot attribute the delta to one change.
   config_diff: string[];
+  /** Exact sign test on pass/fail flips; null when no case was scored in both. */
+  significance: PassFlipTest | null;
+};
+
+export type PassFlipTest = {
+  paired_cases: number;
+  flipped_to_pass: number;
+  flipped_to_fail: number;
+  p_value: number;
+  alpha: number;
+  verdict: "likely_real" | "inconclusive" | "no_flips";
 };

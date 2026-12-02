@@ -118,6 +118,9 @@ async def get_run_calibration(
         scored_cases=metrics["scored_cases"],
         percent_agreement=metrics["percent_agreement"],
         cohens_kappa=metrics["cohens_kappa"],
+        weighted_kappa=metrics["weighted_kappa"],
+        weighted_kappa_ci_low=metrics["weighted_kappa_ci_low"],
+        weighted_kappa_ci_high=metrics["weighted_kappa_ci_high"],
         confusion_matrix=metrics["confusion_matrix"],
         items=items,
     )

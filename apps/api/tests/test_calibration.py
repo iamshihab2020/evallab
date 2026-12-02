@@ -86,3 +86,44 @@ def test_invalid_scores_filtered() -> None:
     # Only the (4,4) and (3,3) pairs are valid → both agree.
     assert out["scored_cases"] == 2
     assert out["percent_agreement"] == 1.0
+
+
+def test_weighted_kappa_is_one_for_perfect_agreement() -> None:
+    from src.services.calibration import weighted_kappa
+
+    assert weighted_kappa([(s, s) for s in (1, 2, 3, 4, 5)]) == 1.0
+
+
+def test_weighted_kappa_is_minus_one_for_a_full_reversal() -> None:
+    """Hand-computed: observed sum of squared gaps = 16+4+0+4+16 = 40.
+
+    Uniform marginals give expected = (1/5) * sum over all 25 cells of
+    (i - j)^2 = 100 / 5 = 20, so kappa_w = 1 - 40 / 20 = -1.
+    """
+    from src.services.calibration import weighted_kappa
+
+    assert weighted_kappa([(1, 5), (2, 4), (3, 3), (4, 2), (5, 1)]) == -1.0
+
+
+def test_weighted_kappa_credits_near_misses_more_than_unweighted() -> None:
+    # Every disagreement is off by one: unweighted kappa calls it chance-level,
+    # weighted kappa sees strong ordinal agreement.
+    pairs = [(1, 2), (2, 3), (3, 4), (4, 5), (5, 4), (1, 1), (3, 3), (5, 5)]
+    out = compute_agreement(pairs)
+    assert out["weighted_kappa"] is not None
+    assert out["cohens_kappa"] is not None
+    assert out["weighted_kappa"] > 0.7
+    assert out["weighted_kappa"] > out["cohens_kappa"]
+
+
+def test_ci_needs_enough_cases_and_is_deterministic() -> None:
+    small = compute_agreement([(4, 4), (5, 4), (3, 3)])
+    assert small["weighted_kappa_ci_low"] is None
+
+    pairs = [(s, s) for s in (1, 2, 3, 4, 5)] * 4 + [(4, 5), (2, 1), (3, 4), (5, 3)]
+    first = compute_agreement(pairs)
+    second = compute_agreement(pairs)
+    low, high = first["weighted_kappa_ci_low"], first["weighted_kappa_ci_high"]
+    assert low is not None and high is not None
+    assert low <= (first["weighted_kappa"] or 0) <= high <= 1.0
+    assert (low, high) == (second["weighted_kappa_ci_low"], second["weighted_kappa_ci_high"])

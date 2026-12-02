@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -27,10 +27,12 @@ from src.schemas import (
     CaseResultRead,
     CompareInsightContent,
     FailureCluster,
+    PassFlipTest,
     RunCompare,
     RunDetail,
     RunListItem,
     RunRead,
+    RunRejudge,
     RunStart,
 )
 from src.services.clustering import cluster_failures
@@ -44,7 +46,8 @@ from src.services.manifest import (
     config_from_manifest,
     diff_config,
 )
-from src.services.runner import execute_run
+from src.services.runner import execute_rejudge, execute_run
+from src.services.significance import ALPHA, pass_flip_test
 from src.services.stats import compute_stats
 
 router = APIRouter(
@@ -220,6 +223,7 @@ async def list_runs(
             completed_cases=r.Run.completed_cases,
             errored_cases=r.Run.errored_cases,
             pass_rate=pass_rates.get(r.Run.id) if r.Run.status == "completed" else None,
+            source_run_id=r.Run.source_run_id,
         )
         for r in rows
     ]
@@ -298,6 +302,7 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
         completed_cases=run.completed_cases,
         errored_cases=run.errored_cases,
         error=run.error,
+        source_run_id=run.source_run_id,
         test_set_name=test_set.name if test_set else "",
         test_set_domain_context=test_set.domain_context if test_set else None,
         agent_name=agent.name if agent else "",
@@ -344,12 +349,16 @@ async def compare_runs(
     regressed: list[UUID] = []
     unchanged: list[UUID] = []
     errored: list[UUID] = []
+    # (passed in A, passed in B) for every case scored in both runs. Pass means
+    # judge_score >= 4, the same threshold compute_stats uses.
+    pass_pairs: list[tuple[bool, bool]] = []
 
     for cid in shared_case_ids:
         ca, cb = a_by_case[cid], b_by_case[cid]
         if ca.error or cb.error or ca.judge_score is None or cb.judge_score is None:
             errored.append(cid)
             continue
+        pass_pairs.append((ca.judge_score >= 4, cb.judge_score >= 4))
         delta = cb.judge_score - ca.judge_score
         if delta > 0:
             improved.append(cid)
@@ -380,6 +389,21 @@ async def compare_runs(
         cases_unchanged=unchanged,
         cases_errored=errored,
         config_diff=config_diff,
+        significance=_significance(pass_pairs),
+    )
+
+
+def _significance(pass_pairs: list[tuple[bool, bool]]) -> PassFlipTest | None:
+    if not pass_pairs:
+        return None
+    t = pass_flip_test(pass_pairs)
+    return PassFlipTest(
+        paired_cases=t.paired_cases,
+        flipped_to_pass=t.flipped_to_pass,
+        flipped_to_fail=t.flipped_to_fail,
+        p_value=t.p_value,
+        alpha=ALPHA,
+        verdict=t.verdict,
     )
 
 
@@ -564,6 +588,189 @@ async def explain_compare(
     )
     await db.commit()
     return insight
+
+
+def _refuse_retired(model: str, label: str) -> None:
+    if model in RETIRED_MODELS:
+        raise HTTPException(
+            400,
+            f"The {label} uses {model}, which Groq has retired. Pick a current model.",
+        )
+
+
+async def _run_read(db: AsyncSession, run: Run) -> RunRead:
+    version = (
+        await db.get(AgentVersion, run.agent_version_id)
+        if run.agent_version_id is not None
+        else None
+    )
+    rubric = await db.get(JudgeRubric, run.judge_rubric_id)
+    return RunRead(
+        id=run.id,
+        test_set_id=run.test_set_id,
+        agent_id=run.agent_id,
+        agent_version_id=run.agent_version_id,
+        agent_version=version.version if version else None,
+        judge_model=run.judge_model,
+        judge_rubric_id=run.judge_rubric_id,
+        judge_rubric_version=rubric.version if rubric else None,
+        config_hash=run.config_hash,
+        status=run.status,
+        started_at=run.started_at,
+        completed_at=run.completed_at,
+        total_cases=run.total_cases,
+        completed_cases=run.completed_cases,
+        errored_cases=run.errored_cases,
+        error=run.error,
+        source_run_id=run.source_run_id,
+    )
+
+
+@router.post("/{run_id}/retry", response_model=RunRead)
+async def retry_run_cases(
+    run_id: UUID,
+    background: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> RunRead:
+    """Re-run only the cases that errored or never ran, with the run's pinned config.
+
+    A provider blip or a restart mid-run otherwise means re-running every case
+    (and paying for it again) just to fill a few gaps.
+    """
+    run = await db.get(Run, run_id)
+    if run is None:
+        raise HTTPException(404, "Run not found")
+    if run.status in ("pending", "running"):
+        raise HTTPException(409, "This run is still in progress.")
+    _refuse_retired(run.judge_model, "judge")
+    if run.source_run_id is None:
+        version = (
+            await db.get(AgentVersion, run.agent_version_id)
+            if run.agent_version_id is not None
+            else None
+        )
+        if version is None:
+            raise HTTPException(409, "This run's pinned agent version no longer exists.")
+        _refuse_retired(version.model, "agent version")
+
+    results = list(
+        (await db.scalars(select(CaseResult).where(CaseResult.run_id == run_id))).all(),
+    )
+    errored = [cr for cr in results if cr.error is not None]
+    have = {cr.test_case_id for cr in results}
+    # Cases that never got a result (the run was interrupted). Only cases that
+    # existed when the run started: later additions were never part of it.
+    case_rows = (
+        await db.execute(
+            select(TestCase.id, TestCase.created_at).where(
+                TestCase.test_set_id == run.test_set_id,
+            ),
+        )
+    ).all()
+    missing = {cid for cid, created in case_rows if cid not in have and created <= run.started_at}
+    if run.source_run_id is not None:
+        # A re-judge can only score cases the source run has outputs for.
+        source_case_ids = set(
+            (
+                await db.scalars(
+                    select(CaseResult.test_case_id).where(
+                        CaseResult.run_id == run.source_run_id,
+                    ),
+                )
+            ).all(),
+        )
+        missing &= source_case_ids
+    targets = {cr.test_case_id for cr in errored} | missing
+    if not targets:
+        raise HTTPException(400, "Nothing to retry: every case in this run was scored.")
+
+    for cr in errored:
+        await db.delete(cr)
+    run.total_cases = len(results) + len(missing)
+    run.completed_cases = len(results) - len(errored)
+    run.errored_cases = 0
+    run.status = "pending"
+    run.error = None
+    run.completed_at = None
+    # Results changed, so cached analysis of them is stale.
+    run.failure_clusters = None
+    await db.execute(
+        delete(CompareInsight).where(
+            or_(CompareInsight.run_a_id == run_id, CompareInsight.run_b_id == run_id),
+        ),
+    )
+    await db.commit()
+    await db.refresh(run)
+
+    if run.source_run_id is not None:
+        background.add_task(
+            execute_rejudge,
+            run.id,
+            run.source_run_id,
+            AsyncSessionLocal,
+            targets,
+        )
+    else:
+        background.add_task(execute_run, run.id, AsyncSessionLocal, targets)
+    return await _run_read(db, run)
+
+
+@router.post("/{run_id}/rejudge", response_model=RunRead, status_code=status.HTTP_201_CREATED)
+async def rejudge_run(
+    run_id: UUID,
+    body: RunRejudge,
+    background: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> RunRead:
+    """Score a completed run's stored outputs with another judge, as a new run.
+
+    The agent is not called again, so the two runs share identical outputs and
+    any score difference is the judge's. Comparing them measures judge agreement.
+    """
+    source = await db.get(Run, run_id)
+    if source is None:
+        raise HTTPException(404, "Run not found")
+    if source.status != "completed":
+        raise HTTPException(409, "Only a completed run can be re-judged.")
+    version = (
+        await db.get(AgentVersion, source.agent_version_id)
+        if source.agent_version_id is not None
+        else None
+    )
+    if version is None:
+        raise HTTPException(409, "This run's pinned agent version no longer exists.")
+    _refuse_retired(body.judge_model, "judge")
+    rubric_id = body.judge_rubric_id or source.judge_rubric_id
+    if await db.get(JudgeRubric, rubric_id) is None:
+        raise HTTPException(400, "judge_rubric_id does not exist")
+
+    config = RunConfig(
+        provider=DEFAULT_PROVIDER,
+        model=version.model,
+        temperature=version.temperature,
+        max_tokens=version.max_tokens,
+        agent_version_id=version.id,
+        judge_provider=DEFAULT_PROVIDER,
+        judge_model=body.judge_model,
+        judge_rubric_id=rubric_id,
+        test_set_id=source.test_set_id,
+    )
+    run = Run(
+        test_set_id=source.test_set_id,
+        agent_id=source.agent_id,
+        agent_version_id=version.id,
+        judge_model=body.judge_model,
+        judge_rubric_id=rubric_id,
+        config_hash=compute_config_hash(config),
+        status="pending",
+        source_run_id=source.id,
+    )
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+
+    background.add_task(execute_rejudge, run.id, source.id, AsyncSessionLocal)
+    return await _run_read(db, run)
 
 
 @router.delete("/{run_id}", status_code=status.HTTP_204_NO_CONTENT)

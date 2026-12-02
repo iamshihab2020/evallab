@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -195,6 +196,14 @@ class RunStart(BaseModel):
     judge_rubric_id: UUID | None = None
 
 
+class RunRejudge(BaseModel):
+    """Re-score a completed run's stored outputs with another judge."""
+
+    judge_model: str = DEFAULT_MODEL
+    # Defaults to the source run's rubric, so the two runs stay comparable.
+    judge_rubric_id: UUID | None = None
+
+
 class HumanScoreUpsert(BaseModel):
     score: int = Field(..., ge=1, le=5)
     note: str | None = None
@@ -330,6 +339,8 @@ class RunRead(BaseModel):
     completed_cases: int
     errored_cases: int
     error: str | None
+    # Set when this run re-judged another run's stored outputs.
+    source_run_id: UUID | None = None
 
 
 class RunListItem(BaseModel):
@@ -351,6 +362,7 @@ class RunListItem(BaseModel):
     completed_cases: int
     errored_cases: int
     pass_rate: float | None
+    source_run_id: UUID | None = None
 
 
 class FailureCluster(BaseModel):
@@ -389,8 +401,24 @@ class RunCalibration(BaseModel):
     scored_cases: int
     percent_agreement: float
     cohens_kappa: float | None
+    # Quadratic-weighted kappa (ordinal scale) with a 95% bootstrap interval. The
+    # interval is None below calibration.MIN_CI_CASES scored cases.
+    weighted_kappa: float | None = None
+    weighted_kappa_ci_low: float | None = None
+    weighted_kappa_ci_high: float | None = None
     confusion_matrix: dict[int, dict[int, int]]
     items: list[CalibrationItem]
+
+
+class PassFlipTest(BaseModel):
+    """Exact sign test on the cases whose pass/fail outcome flipped between runs."""
+
+    paired_cases: int
+    flipped_to_pass: int
+    flipped_to_fail: int
+    p_value: float
+    alpha: float
+    verdict: Literal["likely_real", "inconclusive", "no_flips"]
 
 
 class RunCompare(BaseModel):
@@ -405,4 +433,7 @@ class RunCompare(BaseModel):
     # Empty means identical configs — any score delta is run-to-run noise, not
     # a change you made. More than one entry means the comparison is confounded.
     config_diff: list[str] = Field(default_factory=list)
+    # Whether the pass-rate difference is distinguishable from noise. None when
+    # no case was scored in both runs.
+    significance: PassFlipTest | None = None
     insight: CompareInsightContent | None = None

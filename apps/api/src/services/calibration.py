@@ -1,17 +1,29 @@
 """Judge-vs-human calibration metrics.
 
 Cohen's kappa is the standard agreement-beyond-chance metric for two raters
-on a categorical scale. We use the unweighted form (1-5 scores treated as
-nominal categories) — simple to interpret and matches how the judge actually
-behaves.
+on a categorical scale. Two forms are reported:
+
+- Unweighted kappa treats 1-5 as nominal categories: a 4 vs 5 disagreement
+  counts the same as a 1 vs 5.
+- Quadratic-weighted kappa treats the scale as ordinal and penalises a
+  disagreement by the square of its distance, so near-misses cost little. It is
+  the usual headline metric for ordinal rating scales, and it comes with a
+  bootstrap confidence interval because calibration samples are small.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import random
+from collections.abc import Iterable, Sequence
 from typing import TypedDict
 
 SCORES = (1, 2, 3, 4, 5)
+
+# Below this many scored cases a confidence interval is too wide to mean anything.
+MIN_CI_CASES = 10
+BOOTSTRAP_RESAMPLES = 1000
+# Fixed so the interval is the same every time the page loads.
+BOOTSTRAP_SEED = 0
 
 
 class AgreementMetrics(TypedDict):
@@ -20,6 +32,9 @@ class AgreementMetrics(TypedDict):
     scored_cases: int
     percent_agreement: float
     cohens_kappa: float | None
+    weighted_kappa: float | None
+    weighted_kappa_ci_low: float | None
+    weighted_kappa_ci_high: float | None
     confusion_matrix: dict[int, dict[int, int]]
 
 
@@ -42,6 +57,9 @@ def compute_agreement(pairs: Iterable[tuple[int, int]]) -> AgreementMetrics:
             "scored_cases": 0,
             "percent_agreement": 0.0,
             "cohens_kappa": None,
+            "weighted_kappa": None,
+            "weighted_kappa_ci_low": None,
+            "weighted_kappa_ci_high": None,
             "confusion_matrix": matrix,
         }
 
@@ -63,9 +81,67 @@ def compute_agreement(pairs: Iterable[tuple[int, int]]) -> AgreementMetrics:
     else:
         kappa = (p_o - p_e) / (1.0 - p_e)
 
+    ci = bootstrap_ci(pairs_list)
     return {
         "scored_cases": n,
         "percent_agreement": p_o,
         "cohens_kappa": kappa,
+        "weighted_kappa": weighted_kappa(pairs_list),
+        "weighted_kappa_ci_low": ci[0] if ci else None,
+        "weighted_kappa_ci_high": ci[1] if ci else None,
         "confusion_matrix": matrix,
     }
+
+
+def weighted_kappa(pairs: Sequence[tuple[int, int]]) -> float | None:
+    """Quadratic-weighted Cohen's kappa over 1-5 scores; None when undefined.
+
+    kappa_w = 1 - sum(w * observed) / sum(w * expected), with w = (i - j)^2 and
+    expected counts from the product of the two raters' marginals. The usual
+    normalisation of w by (k - 1)^2 cancels in the ratio, so it is left out.
+    """
+    n = len(pairs)
+    if n < 2:
+        return None
+    judge_totals = dict.fromkeys(SCORES, 0)
+    human_totals = dict.fromkeys(SCORES, 0)
+    observed = 0.0
+    for j, h in pairs:
+        judge_totals[j] += 1
+        human_totals[h] += 1
+        observed += (j - h) ** 2
+    expected = sum(
+        (j - h) ** 2 * judge_totals[j] * human_totals[h] / n for j in SCORES for h in SCORES
+    )
+    if expected == 0:
+        # Both raters used a single, identical score: chance agreement is total.
+        return None
+    return 1.0 - observed / expected
+
+
+def bootstrap_ci(
+    pairs: Sequence[tuple[int, int]],
+    *,
+    level: float = 0.95,
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+) -> tuple[float, float] | None:
+    """Percentile bootstrap interval for the weighted kappa, resampling cases."""
+    n = len(pairs)
+    if n < MIN_CI_CASES:
+        return None
+    rng = random.Random(seed)
+    values: list[float] = []
+    for _ in range(resamples):
+        sample = [pairs[rng.randrange(n)] for _ in range(n)]
+        value = weighted_kappa(sample)
+        if value is not None:
+            values.append(value)
+    # Mostly degenerate resamples (raters almost never vary): no honest interval.
+    if len(values) < resamples // 2:
+        return None
+    values.sort()
+    tail = (1.0 - level) / 2
+    low = values[int(tail * len(values))]
+    high = values[min(len(values) - 1, int((1.0 - tail) * len(values)))]
+    return low, high

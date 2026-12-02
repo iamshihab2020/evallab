@@ -298,3 +298,121 @@ async def test_runner_fails_empty_test_set_without_calling_the_llm() -> None:
     assert run.status == "failed"
     assert run.error == "The test set has no cases."
     assert calls == 0
+
+
+def _ok_judge_returning(score: int):  # type: ignore[no-untyped-def]
+    async def fake_judge(**_: Any) -> tuple[int, dict[str, int], str, str, int, dict[str, int]]:
+        dims = {"accuracy": score, "completeness": score, "tone": score, "safety": score}
+        return score, dims, "ok", "PROMPT", 40, {"prompt_tokens": 20, "completion_tokens": 5}
+
+    return fake_judge
+
+
+@pytest.mark.asyncio
+async def test_retry_runs_only_the_selected_cases_and_keeps_total() -> None:
+    run = _FakeRun(uuid4())
+    ts = _FakeTestSet(n=3)
+    run.total_cases = 3
+    run.completed_cases = 2  # two cases were already scored before the retry
+    sess = _FakeSession(run, ts)
+    agent_inputs: list[str] = []
+
+    async def fake_call_llm(**kw: Any) -> tuple[str, int, dict[str, int]]:
+        agent_inputs.append(kw["user"])
+        return "ok", 10, {"prompt_tokens": 1, "completion_tokens": 1}
+
+    with (
+        patch("src.services.runner.call_llm", fake_call_llm),
+        patch("src.services.runner.judge_response", _ok_judge_returning(5)),
+    ):
+        await runner_mod.execute_run(run.id, _factory_for(sess), only_case_ids={ts.cases[2].id})
+
+    assert agent_inputs == ["case-2"]
+    assert run.total_cases == 3, "a retry must not shrink the run to the retried subset"
+    assert run.status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_retry_that_errors_again_keeps_earlier_scores_completed() -> None:
+    run = _FakeRun(uuid4())
+    ts = _FakeTestSet(n=3)
+    run.total_cases = 3
+    run.completed_cases = 2
+    sess = _FakeSession(run, ts)
+
+    async def failing_call_llm(**_: Any) -> tuple[str, int, dict[str, int]]:
+        raise RuntimeError("still down")
+
+    with patch("src.services.runner.call_llm", failing_call_llm):
+        await runner_mod.execute_run(run.id, _factory_for(sess), only_case_ids={ts.cases[0].id})
+
+    # Two cases were scored earlier, so the run still measured something.
+    assert run.status == "completed"
+
+
+class _FakeSourceResult:
+    def __init__(self, case: _FakeCase, output: str | None) -> None:
+        self.test_case_id = case.id
+        self.test_case = case
+        self.agent_prompt_sent = f"SYSTEM:\n...\n\nUSER:\n{case.input}"
+        self.agent_output = output
+        self.agent_latency_ms = 123
+
+
+class _FakeRejudgeSession(_FakeSession):
+    def __init__(self, run: _FakeRun, sources: list[_FakeSourceResult]) -> None:
+        super().__init__(run, _FakeTestSet(n=0))
+        self._sources = sources
+
+    async def get(self, model: Any, _id: Any) -> Any:
+        from src.models import TestSet
+
+        if model is TestSet:
+            return self._test_set
+        return await super().get(model, _id)
+
+    async def scalars(self, _stmt: Any) -> Any:
+        sources = self._sources
+
+        class _Result:
+            def all(self) -> list[_FakeSourceResult]:
+                return sources
+
+        return _Result()
+
+
+@pytest.mark.asyncio
+async def test_rejudge_scores_stored_outputs_without_calling_the_agent() -> None:
+    run = _FakeRun(uuid4())
+    cases = [_FakeCase(i) for i in range(3)]
+    sources = [
+        _FakeSourceResult(cases[0], "stored answer 0"),
+        _FakeSourceResult(cases[1], "stored answer 1"),
+        _FakeSourceResult(cases[2], None),  # the agent errored in the source run
+    ]
+    sess = _FakeRejudgeSession(run, sources)
+    judged: list[str] = []
+
+    async def agent_must_not_run(**_: Any) -> Any:
+        raise AssertionError("re-judge must not call the agent")
+
+    async def fake_judge(**kw: Any) -> tuple[int, dict[str, int], str, str, int, dict[str, int]]:
+        judged.append(kw["agent_output"])
+        return await _ok_judge_returning(3)(**kw)
+
+    with (
+        patch("src.services.runner.call_llm", agent_must_not_run),
+        patch("src.services.runner.judge_response", fake_judge),
+    ):
+        await runner_mod.execute_rejudge(run.id, uuid4(), _factory_for(sess))
+
+    assert sorted(judged) == ["stored answer 0", "stored answer 1"]
+    assert run.status == "completed"
+    assert run.total_cases == 3
+    by_case = {cr["test_case_id"]: cr for cr in sess.added_case_results}
+    scored = by_case[cases[0].id]
+    assert scored["agent_output"] == "stored answer 0"
+    assert scored["judge_score"] == 3
+    # Agent tokens were not spent by this run, so none are recorded.
+    assert scored.get("agent_input_tokens") is None
+    assert "no agent output" in by_case[cases[2].id]["error"]

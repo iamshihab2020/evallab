@@ -157,6 +157,13 @@ class Run(Base):
     errored_cases: Mapped[int] = mapped_column(nullable=False, default=0)
     error: Mapped[str | None] = mapped_column(nullable=True)
     failure_clusters: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    # Set on a re-judged run: the run whose stored agent outputs it scored. Such a
+    # run never calls the agent, so its cost and latency are the judge's alone.
+    source_run_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("runs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
 
 class CompareInsight(Base):

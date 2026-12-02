@@ -100,3 +100,31 @@ async def test_delete_case_with_results_is_a_409_not_a_500() -> None:
 
     assert exc.value.status_code == 409
     assert db.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_retry_refuses_a_run_still_in_progress() -> None:
+    from src.routes.runs import retry_run_cases
+
+    run_id = uuid4()
+    run = SimpleNamespace(status="running", judge_model="openai/gpt-oss-120b")
+    db = _FakeDb({(models.Run, run_id): run})
+
+    with pytest.raises(HTTPException) as exc:
+        await retry_run_cases(run_id, None, db)  # type: ignore[arg-type]
+
+    assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_rejudge_refuses_a_run_that_is_not_completed() -> None:
+    from src.routes.runs import rejudge_run
+    from src.schemas import RunRejudge
+
+    run_id = uuid4()
+    db = _FakeDb({(models.Run, run_id): SimpleNamespace(status="failed")})
+
+    with pytest.raises(HTTPException) as exc:
+        await rejudge_run(run_id, RunRejudge(), None, db)  # type: ignore[arg-type]
+
+    assert exc.value.status_code == 409
