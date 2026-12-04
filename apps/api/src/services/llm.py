@@ -62,6 +62,25 @@ RETRYABLE: tuple[type[Exception], ...] = (
 )
 
 _rate_limiter = RateLimiter(rpm=28)
+
+# The longest wait a server's Retry-After hint can impose on one retry.
+MAX_RETRY_AFTER_S = 60.0
+
+
+def _retry_after(err: Exception) -> float | None:
+    """Seconds a rate-limited response asked us to wait (its Retry-After header)."""
+    response = getattr(err, "response", None)
+    if not isinstance(response, httpx.Response):
+        return None
+    value = response.headers.get("retry-after")
+    if value is None:
+        return None
+    try:
+        return min(float(value), MAX_RETRY_AFTER_S)
+    except ValueError:
+        return None
+
+
 _client: AsyncOpenAI | None = None
 
 
@@ -175,6 +194,12 @@ async def call_llm(
             # and an un-jittered 1/2/4/8 ladder makes all of them retry in lockstep
             # and collide again on the same tick.
             backoff = 2**attempt + random.uniform(0, 0.5)
+            hint = _retry_after(e)
+            if hint is not None:
+                # Groq's free tier also caps tokens per minute (8,000 for the
+                # gpt-oss models), which the RPM limiter can't see. A 429 says
+                # when that window frees up; retrying sooner just fails again.
+                backoff = max(backoff, hint + random.uniform(0, 0.5))
             logger.warning(
                 "call_llm retry model=%s attempt=%d err=%s backoff_s=%.2f",
                 model,

@@ -14,8 +14,8 @@ on a categorical scale. Two forms are reported:
 from __future__ import annotations
 
 import random
-from collections.abc import Iterable, Sequence
-from typing import TypedDict
+from collections.abc import Callable, Iterable, Sequence
+from typing import TypedDict, TypeVar
 
 SCORES = (1, 2, 3, 4, 5)
 
@@ -24,6 +24,8 @@ MIN_CI_CASES = 10
 BOOTSTRAP_RESAMPLES = 1000
 # Fixed so the interval is the same every time the page loads.
 BOOTSTRAP_SEED = 0
+
+T = TypeVar("T")
 
 
 class AgreementMetrics(TypedDict):
@@ -127,21 +129,38 @@ def bootstrap_ci(
     seed: int = BOOTSTRAP_SEED,
 ) -> tuple[float, float] | None:
     """Percentile bootstrap interval for the weighted kappa, resampling cases."""
-    n = len(pairs)
+    return percentile_bootstrap(pairs, weighted_kappa, level=level, resamples=resamples, seed=seed)
+
+
+def percentile_bootstrap(
+    items: Sequence[T],
+    statistic: Callable[[Sequence[T]], float | None],
+    *,
+    level: float = 0.95,
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+) -> tuple[float, float] | None:
+    """Percentile bootstrap interval for any statistic, resampling items.
+
+    None below MIN_CI_CASES items, or when the statistic is undefined in more
+    than half the resamples.
+    """
+    n = len(items)
     if n < MIN_CI_CASES:
         return None
     rng = random.Random(seed)
     values: list[float] = []
     for _ in range(resamples):
-        sample = [pairs[rng.randrange(n)] for _ in range(n)]
-        value = weighted_kappa(sample)
+        sample = [items[rng.randrange(n)] for _ in range(n)]
+        value = statistic(sample)
         if value is not None:
             values.append(value)
     # Mostly degenerate resamples (raters almost never vary): no honest interval.
     if len(values) < resamples // 2:
         return None
     values.sort()
-    tail = (1.0 - level) / 2
-    low = values[int(tail * len(values))]
-    high = values[min(len(values) - 1, int((1.0 - tail) * len(values)))]
-    return low, high
+    # Cut the same number of values off each end, so the interval for -x is
+    # exactly the negated interval for x: flipping a pair's order (A - B vs
+    # B - A) must not move its bounds.
+    cut = int((1.0 - level) / 2 * len(values))
+    return values[cut], values[len(values) - 1 - cut]

@@ -3,10 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { PassRate, PassRateBar } from "@/components/pass-rate";
+import { RunLabel, RunStatusBadge } from "@/components/run-label";
 import { StatStrip } from "@/components/stat-strip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,14 +15,7 @@ import { api } from "@/lib/api";
 import { formatDateTime, formatPct } from "@/lib/format";
 import type { RunListItem } from "@/lib/types";
 
-function statusVariant(status: string): "pass" | "destructive" | "pending" {
-  if (status === "completed") return "pass";
-  if (status === "failed") return "destructive";
-  return "pending";
-}
-
 export default function RunsPage() {
-  const router = useRouter();
   const { data, isLoading, error } = useQuery({
     queryKey: ["runs"],
     queryFn: () => api<RunListItem[]>("/api/v1/runs"),
@@ -29,16 +23,23 @@ export default function RunsPage() {
 
   const total = data?.length ?? 0;
   const completed = (data ?? []).filter((r) => r.status === "completed");
+  // Baselines only: a re-judge re-scores another run's outputs, so counting it
+  // would weigh those outputs twice. Runs with no pass rate (nothing scored)
+  // are left out rather than counted as 0%.
+  const baselineRates = completed
+    .filter((r) => r.source_run_id === null)
+    .map((r) => r.pass_rate)
+    .filter((rate) => rate !== null);
   const avgPass =
-    completed.length > 0
-      ? completed.reduce((s, r) => s + (r.pass_rate ?? 0), 0) / completed.length
+    baselineRates.length > 0
+      ? baselineRates.reduce((s, rate) => s + rate, 0) / baselineRates.length
       : null;
 
   return (
     <div>
       <PageHeader
         title="Runs"
-        blurb="One agent scored against one test set. Click into a run for full stats."
+        blurb="One agent scored against one test set. Open a run for its full stats."
         action={
           <Button asChild variant="primary">
             <Link href="/runs/new">+ New run</Link>
@@ -70,7 +71,7 @@ export default function RunsPage() {
               { label: total === 1 ? "run" : "runs", value: total },
               { label: "completed", value: completed.length },
               {
-                label: "avg pass",
+                label: "avg pass, baseline runs",
                 value: avgPass !== null ? formatPct(avgPass) : "—",
               },
             ]}
@@ -78,24 +79,20 @@ export default function RunsPage() {
           <ul className="rounded-lg border border-border bg-card divide-y divide-border overflow-hidden fade-up">
             {data?.map((r) => (
               <li key={r.id}>
-                <button
-                  type="button"
-                  onClick={() => router.push(`/runs/${r.id}`)}
-                  className="group w-full text-left flex items-center gap-6 px-5 py-4 hover:bg-secondary/40 transition-colors"
+                <Link
+                  href={`/runs/${r.id}`}
+                  className="group w-full text-left flex items-center gap-6 px-5 py-4 hover:bg-secondary/40 focus-visible:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring transition-colors"
                 >
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-baseline gap-3 flex-wrap">
-                      <span className="font-medium text-base truncate">
-                        {r.test_set_name}
-                      </span>
-                      <span className="text-sm text-muted-foreground truncate">
-                        / {r.agent_name}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex items-center gap-3">
-                      <Badge variant={statusVariant(r.status)}>
-                        {r.status}
-                      </Badge>
+                    <RunLabel run={r} className="text-sm sm:text-base" />
+                    <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                      <RunStatusBadge status={r.status} />
+                      {r.pass_rate !== null && (
+                        <PassRate
+                          rate={r.pass_rate}
+                          className="text-xs md:hidden"
+                        />
+                      )}
                       {r.errored_cases > 0 && (
                         <Badge variant="destructive">
                           {r.errored_cases} errored
@@ -110,15 +107,11 @@ export default function RunsPage() {
                   <div className="hidden md:flex items-center gap-3 w-48">
                     {r.pass_rate !== null ? (
                       <>
-                        <div className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-foreground transition-all"
-                            style={{ width: `${r.pass_rate * 100}%` }}
-                          />
-                        </div>
-                        <span className="font-mono text-sm tabular-nums w-12 text-right">
-                          {formatPct(r.pass_rate)}
-                        </span>
+                        <PassRateBar rate={r.pass_rate} />
+                        <PassRate
+                          rate={r.pass_rate}
+                          className="text-sm w-14 text-right"
+                        />
                       </>
                     ) : (
                       <span className="text-xs text-muted-foreground font-mono w-full text-right">
@@ -127,8 +120,11 @@ export default function RunsPage() {
                     )}
                   </div>
 
-                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
-                </button>
+                  <ArrowRight
+                    aria-hidden
+                    className="h-4 w-4 text-muted-foreground group-hover:text-foreground motion-safe:group-hover:translate-x-0.5 transition-all"
+                  />
+                </Link>
               </li>
             ))}
           </ul>

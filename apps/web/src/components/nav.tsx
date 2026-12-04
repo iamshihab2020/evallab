@@ -14,6 +14,7 @@ const links = [
   { href: "/agents", label: "Agents" },
   { href: "/runs", label: "Runs" },
   { href: "/compare", label: "Compare" },
+  { href: "/studies", label: "Studies" },
 ];
 
 export function Nav() {

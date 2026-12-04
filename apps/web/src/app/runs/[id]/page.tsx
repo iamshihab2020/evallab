@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,14 +27,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 
+import { CutOffBadge } from "@/components/cut-off-badge";
+import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
+import { PassRate } from "@/components/pass-rate";
 import { RejudgeDialog, RetryCasesButton } from "@/components/run-actions";
+import { RunStatusBadge } from "@/components/run-label";
 import { api } from "@/lib/api";
+import { isCutOff } from "@/lib/cut-off";
 import { downloadFile } from "@/lib/download";
 import { useHydrated } from "@/lib/use-hydrated";
-import { formatDateTime, formatPct, toPct } from "@/lib/format";
+import { formatDateTime, toPct } from "@/lib/format";
 import type {
   CaseResult,
   FailureCluster,
@@ -56,15 +61,6 @@ function readGlossaryDismissed(): boolean {
 }
 
 const detailKey = (id: string) => ["runs", id];
-
-function statusVariant(
-  status: string,
-): "pass" | "destructive" | "pending" | "default" {
-  if (status === "completed") return "pass";
-  if (status === "failed") return "destructive";
-  if (status === "running" || status === "pending") return "pending";
-  return "default";
-}
 
 export default function RunDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -105,7 +101,7 @@ export default function RunDetailPage() {
         title={
           <span className="flex items-baseline gap-3 flex-wrap">
             <span>Run</span>
-            <Badge variant={statusVariant(data.status)}>{data.status}</Badge>
+            <RunStatusBadge status={data.status} />
             {data.errored_cases > 0 && (
               <Badge variant="destructive">{data.errored_cases} ERR</Badge>
             )}
@@ -279,7 +275,9 @@ function Glossary() {
             <span className="text-foreground">Pass rate</span> = % of scored
             cases ≥ 4. The <span className="text-foreground">judge </span>is a
             second LLM call that scores the agent&apos;s response 1–5 against
-            the case&apos;s expected behavior, at temperature 0 for determinism.
+            the case&apos;s expected behavior, at temperature 0. That reduces
+            run-to-run variation but does not remove it: the same output can get
+            a different score on another run.
             <span className="text-foreground"> Errored</span> cases (network
             blips, malformed JSON) are excluded from stats but reported
             separately below.
@@ -304,8 +302,10 @@ function CountUp({
   value: number;
   format: (n: number) => string;
 }) {
+  const reduce = useReducedMotion();
   const [shown, setShown] = useState(0);
   useEffect(() => {
+    if (reduce) return;
     const start = performance.now();
     const dur = 800;
     let raf = 0;
@@ -317,13 +317,16 @@ function CountUp({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [value]);
-  return <>{format(shown)}</>;
+  }, [value, reduce]);
+  // With reduced motion the number is simply there, no count.
+  return <>{format(reduce ? value : shown)}</>;
 }
 
 function RunningView({ data }: { data: RunDetail }) {
   const total = data.total_cases || 0;
+  // completed_cases counts every finished case, errored ones included.
   const done = data.completed_cases || 0;
+  const scored = Math.max(0, done - data.errored_cases);
   const pct = total ? Math.round((done / total) * 100) : 0;
   const recent = [...data.case_results]
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
@@ -337,9 +340,11 @@ function RunningView({ data }: { data: RunDetail }) {
     (_, i) => filledByIndex.get(i),
   );
 
-  // Estimate remaining time at 28 RPM, 2 calls per case
+  // Estimate remaining time at 28 RPM. A normal run makes 2 calls per case
+  // (agent, then judge); a re-judge reuses stored outputs and only judges.
+  const callsPerCase = data.source_run_id ? 1 : 2;
   const remaining = Math.max(0, total - done);
-  const remainingSec = Math.ceil((remaining * 2 * 60) / 28);
+  const remainingSec = Math.ceil((remaining * callsPerCase * 60) / 28);
   const remainingTxt =
     remainingSec === 0
       ? "—"
@@ -357,7 +362,9 @@ function RunningView({ data }: { data: RunDetail }) {
               <CountUp value={pct} format={(n) => `${n.toFixed(0)}%`} />
             </p>
             <p className="text-sm text-muted-foreground">
-              {done} of {total} cases scored ·{" "}
+              {scored} of {total} cases scored
+              {data.errored_cases > 0 &&
+                ` · ${data.errored_cases} errored`} ·{" "}
               <span className="text-foreground font-mono">{remainingTxt}</span>
             </p>
           </div>
@@ -471,6 +478,9 @@ function CompletedView({ data }: { data: RunDetail }) {
     a.created_at.localeCompare(b.created_at),
   );
   const showCost = s.tokens_total > 0;
+  const maxTokens = data.manifest?.max_tokens ?? null;
+  const replies = data.case_results.filter((c) => c.agent_output !== null);
+  const cutOff = replies.filter((c) => isCutOff(c, maxTokens)).length;
 
   return (
     <div className="space-y-10">
@@ -500,7 +510,7 @@ function CompletedView({ data }: { data: RunDetail }) {
             </p>
           </div>
           <div
-            className={`grid ${showCost ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"} gap-px bg-border rounded-md overflow-hidden self-start`}
+            className={`grid ${showCost ? "grid-cols-2 md:grid-cols-4 lg:grid-cols-2" : "grid-cols-3"} gap-px bg-border rounded-md overflow-hidden self-start`}
           >
             <KpiCell
               label="Avg"
@@ -555,6 +565,15 @@ function CompletedView({ data }: { data: RunDetail }) {
         )}
       </section>
 
+      {cutOff > 0 && (
+        <div
+          role="note"
+          className="rounded-lg border border-foreground/20 bg-foreground/[0.04] p-4 text-sm"
+        >
+          {`${cutOff} of ${replies.length} replies hit the max_tokens limit (${maxTokens}) and were cut off; the judge scored the cut-off text.`}
+        </div>
+      )}
+
       <Glossary />
 
       {data.manifest && <RunConfiguration manifest={data.manifest} />}
@@ -597,8 +616,8 @@ function CompletedView({ data }: { data: RunDetail }) {
                     <TableCell className="text-right font-mono tabular-nums">
                       {c.count}
                     </TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">
-                      {formatPct(c.pass_rate)}
+                    <TableCell className="text-right">
+                      <PassRate rate={c.pass_rate} />
                     </TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
                       {c.avg_score.toFixed(2)}
@@ -631,6 +650,7 @@ function CompletedView({ data }: { data: RunDetail }) {
                   cr={cr}
                   score={w.judge_score}
                   reasoning={w.judge_reasoning}
+                  maxTokens={maxTokens}
                 />
               );
             })}
@@ -640,7 +660,10 @@ function CompletedView({ data }: { data: RunDetail }) {
 
       <section className="space-y-3">
         <p className="eyebrow">All results ({data.case_results.length})</p>
-        <AllResultsTable caseResults={data.case_results} />
+        <AllResultsTable
+          caseResults={data.case_results}
+          maxTokens={maxTokens}
+        />
       </section>
 
       {data.errored_cases > 0 && (
@@ -902,10 +925,10 @@ function KpiCell({
 }) {
   if (hidden) return null;
   return (
-    <div className="bg-card p-4 space-y-1">
+    <div className="bg-card p-4 space-y-1 min-w-0">
       <p className="eyebrow">{label}</p>
       <p
-        className={`text-xl font-light tabular-nums ${mono ? "font-mono" : ""} ${
+        className={`text-xl font-light tabular-nums whitespace-nowrap ${mono ? "font-mono" : ""} ${
           tone === "destructive" ? "text-destructive" : ""
         }`}
       >
@@ -922,6 +945,8 @@ function ScoreDistribution({
   distribution: Record<string, number>;
   total: number;
 }) {
+  // Width isn't a transform, so MotionConfig won't skip it: check here too.
+  const reduce = useReducedMotion();
   return (
     <div className="space-y-2">
       {[1, 2, 3, 4, 5].map((i, idx) => {
@@ -945,7 +970,7 @@ function ScoreDistribution({
               <motion.div
                 className={`h-full rounded-full ${barColor}`}
                 style={{ opacity }}
-                initial={{ width: 0 }}
+                initial={reduce ? false : { width: 0 }}
                 animate={{ width: `${pct}%` }}
                 transition={{
                   duration: 0.5,
@@ -969,11 +994,13 @@ function WorstCard({
   cr,
   score,
   reasoning,
+  maxTokens,
 }: {
   input: string;
   cr: CaseResult | undefined;
   score: number;
   reasoning: string | null;
+  maxTokens: number | null;
 }) {
   return (
     <Card>
@@ -994,17 +1021,23 @@ function WorstCard({
       <CardContent className="space-y-4">
         {cr?.agent_output && (
           <div className="space-y-1.5">
-            <div className="flex items-baseline justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className="eyebrow">Agent output</p>
-              {cr.agent_latency_ms != null && (
-                <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                  {cr.agent_latency_ms}ms
-                </span>
-              )}
+              <span className="flex items-center gap-2">
+                {isCutOff(cr, maxTokens) && (
+                  <CutOffBadge maxTokens={maxTokens!} />
+                )}
+                {cr.agent_latency_ms != null && (
+                  <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                    {cr.agent_latency_ms}ms
+                  </span>
+                )}
+              </span>
             </div>
-            <p className="text-sm leading-relaxed whitespace-pre-wrap">
-              {cr.agent_output}
-            </p>
+            <Markdown
+              text={cr.agent_output}
+              className="text-sm leading-relaxed"
+            />
           </div>
         )}
         {reasoning && (
@@ -1046,8 +1079,16 @@ function WorstCard({
   );
 }
 
-function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
+function AllResultsTable({
+  caseResults,
+  maxTokens,
+}: {
+  caseResults: CaseResult[];
+  maxTokens: number | null;
+}) {
   const [open, setOpen] = useState<CaseResult | null>(null);
+  // The dialog has no trigger element, so it can't restore focus by itself.
+  const returnFocus = useRef<HTMLElement | null>(null);
   return (
     <>
       <Table>
@@ -1063,25 +1104,46 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
             <TableRow
               key={c.id}
               className="cursor-pointer"
-              onClick={() => setOpen(c)}
+              onClick={() => {
+                // A mouse click on the row: nothing to send focus back to.
+                returnFocus.current = null;
+                setOpen(c);
+              }}
             >
-              <TableCell className="max-w-md truncate">
-                {c.error ? (
-                  <span className="italic text-destructive/90">
-                    {summarizeError(c.error).headline}
-                  </span>
-                ) : c.agent_prompt_sent ? (
-                  extractUserFromPrompt(c.agent_prompt_sent).slice(0, 80)
-                ) : (
-                  "—"
-                )}
+              <TableCell className="max-w-md">
+                {/* The row is clickable for the mouse; this button is the
+                    keyboard and screen-reader way into the same dialog. */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    returnFocus.current = e.currentTarget;
+                    setOpen(c);
+                  }}
+                  className="w-full max-w-md truncate text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {c.error ? (
+                    <span className="italic text-destructive">
+                      {summarizeError(c.error).headline}
+                    </span>
+                  ) : c.agent_prompt_sent ? (
+                    extractUserFromPrompt(c.agent_prompt_sent).slice(0, 80)
+                  ) : (
+                    "—"
+                  )}
+                </button>
               </TableCell>
               <TableCell className="text-right">
-                {c.error ? (
-                  <Badge variant="destructive">err</Badge>
-                ) : (
-                  <Badge variant="secondary">{c.judge_score}</Badge>
-                )}
+                <span className="inline-flex items-center gap-1.5">
+                  {isCutOff(c, maxTokens) && (
+                    <CutOffBadge maxTokens={maxTokens!} compact />
+                  )}
+                  {c.error ? (
+                    <Badge variant="destructive">err</Badge>
+                  ) : (
+                    <Badge variant="secondary">{c.judge_score}</Badge>
+                  )}
+                </span>
               </TableCell>
               <TableCell className="text-right tabular-nums">
                 {c.agent_latency_ms ? `${c.agent_latency_ms}ms` : "—"}
@@ -1091,7 +1153,13 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
         </TableBody>
       </Table>
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
-        <DialogContent className="sm:max-w-5xl w-[95vw] sm:w-[90vw] max-h-[88vh] overflow-y-auto">
+        <DialogContent
+          className="sm:max-w-5xl w-[95vw] sm:w-[90vw] max-h-[88vh] overflow-y-auto"
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            returnFocus.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="text-base font-medium">
               Case result
@@ -1114,16 +1182,23 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                     <div className="space-y-2">
-                      <div className="flex items-baseline justify-between gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                         <p className="eyebrow">Agent output</p>
-                        {open.agent_latency_ms != null && (
-                          <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                            {open.agent_latency_ms}ms
-                          </span>
-                        )}
+                        <span className="flex items-center gap-2">
+                          {isCutOff(open, maxTokens) && (
+                            <CutOffBadge maxTokens={maxTokens!} />
+                          )}
+                          {open.agent_latency_ms != null && (
+                            <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                              {open.agent_latency_ms}ms
+                            </span>
+                          )}
+                        </span>
                       </div>
-                      <div className="rounded-md border border-border bg-card px-4 py-3 leading-relaxed whitespace-pre-wrap min-h-[6rem]">
-                        {open.agent_output ?? (
+                      <div className="rounded-md border border-border bg-card px-4 py-3 leading-relaxed min-h-[6rem]">
+                        {open.agent_output ? (
+                          <Markdown text={open.agent_output} />
+                        ) : (
                           <span className="text-muted-foreground italic">
                             no output
                           </span>
@@ -1147,8 +1222,10 @@ function AllResultsTable({ caseResults }: { caseResults: CaseResult[] }) {
                           </Badge>
                         )}
                       </div>
-                      <div className="rounded-md border border-border bg-card px-4 py-3 leading-relaxed whitespace-pre-wrap min-h-[6rem]">
-                        {open.judge_reasoning ?? (
+                      <div className="rounded-md border border-border bg-card px-4 py-3 leading-relaxed min-h-[6rem]">
+                        {open.judge_reasoning ? (
+                          <Markdown text={open.judge_reasoning} />
+                        ) : (
                           <span className="text-muted-foreground italic">
                             no reasoning
                           </span>

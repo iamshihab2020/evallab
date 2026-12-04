@@ -434,6 +434,148 @@ class RunCompare(BaseModel):
     # a change you made. More than one entry means the comparison is confounded.
     config_diff: list[str] = Field(default_factory=list)
     # Whether the pass-rate difference is distinguishable from noise. None when
-    # no case was scored in both runs.
+    # no case was scored in both runs. The test pairs cases, so it covers only
+    # cases scored in both runs, while each pass rate covers its whole run.
     significance: PassFlipTest | None = None
-    insight: CompareInsightContent | None = None
+
+
+# --- Studies ---
+
+
+class StudyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    question: str | None = Field(default=None, max_length=2000)
+    # Baseline runs, one per (test set, agent), all with the same judge and rubric.
+    # Re-judges of these runs are picked up automatically.
+    run_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
+class StudyListItem(BaseModel):
+    id: UUID
+    name: str
+    question: str | None
+    created_at: datetime
+    run_count: int
+
+
+class StudyRejudge(BaseModel):
+    run_id: UUID
+    rater: str
+    judge_model: str
+    status: str
+    completed_cases: int
+    errored_cases: int
+    total_cases: int
+
+
+class StudyRunInfo(BaseModel):
+    """One baseline run of a study, with its re-judges and labelling progress."""
+
+    run_id: UUID
+    test_set_id: UUID
+    test_set_name: str
+    agent_id: UUID
+    agent_name: str
+    agent_version: int | None
+    status: str
+    total_cases: int
+    completed_cases: int
+    errored_cases: int
+    # Outputs on this run a human has scored, out of the outputs it produced.
+    outputs: int
+    human_scored: int
+    rejudges: list[StudyRejudge]
+
+
+class StudyRaterSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str
+    label: str
+    kind: Literal["judge", "human"]
+    model: str | None
+    scored: int
+    mean_score: float | None
+    pass_rate: float | None
+    median_latency_ms: float | None
+    cost_per_100_usd: float | None
+
+
+class StudyPairAgreement(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    rater_a: str
+    rater_b: str
+    n: int
+    weighted_kappa: float | None
+    # 95% percentile bootstrap; None below calibration.MIN_CI_CASES shared outputs.
+    ci_low: float | None
+    ci_high: float | None
+    exact_agreement: float | None
+    pass_agreement: float | None
+    mean_difference: float | None
+
+
+class StudyKappaDifference(BaseModel):
+    """kappa(rater_a, reference) - kappa(rater_b, reference), paired bootstrap 95% CI."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    rater_a: str
+    rater_b: str
+    reference: str
+    n: int
+    difference: float | None
+    ci_low: float | None
+    ci_high: float | None
+    reading: Literal["equivalent", "a_higher", "b_higher", "unclear"] | None
+
+
+class StudyAgentResult(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    agent_id: UUID
+    pass_rate: float | None
+    mean_score: float | None
+
+
+class StudyRaterVerdict(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    rater: str
+    paired_cases: int
+    agents: list[StudyAgentResult]
+    winner: UUID | None
+    p_value: float | None
+
+
+class StudyTestSetVerdict(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    test_set_id: UUID
+    agent_ids: list[UUID]
+    by_rater: list[StudyRaterVerdict]
+    judges_agree: bool | None
+
+
+class StudyResults(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    outputs: int
+    raters: list[StudyRaterSummary]
+    agreement: list[StudyPairAgreement]
+    kappa_differences: list[StudyKappaDifference]
+    verdicts: list[StudyTestSetVerdict]
+
+
+class StudyDetail(BaseModel):
+    id: UUID
+    name: str
+    question: str | None
+    created_at: datetime
+    baseline_judge_model: str | None
+    runs: list[StudyRunInfo]
+    results: StudyResults
+    # Human scores changed after they were first saved. In blind mode the judge's
+    # score is revealed on the first save, so these may have been anchored by it.
+    human_scores_edited: int

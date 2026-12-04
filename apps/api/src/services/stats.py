@@ -10,6 +10,9 @@ from src.schemas import CategoryStat, RunStats, WorstCase
 from .judge import DIMENSIONS
 from .pricing import estimate_cost
 
+# A scored case passes at this judge score or above.
+PASS_SCORE = 4
+
 
 def compute_stats(
     case_results: Iterable[CaseResult],
@@ -56,7 +59,7 @@ def compute_stats(
         )
 
     n = len(successful)
-    passed = sum(1 for r in successful if (r.judge_score or 0) >= 4)
+    passed = sum(1 for r in successful if (r.judge_score or 0) >= PASS_SCORE)
     pass_rate = passed / n
     avg_score = sum(r.judge_score or 0 for r in successful) / n
     for i in range(1, 6):
@@ -72,7 +75,7 @@ def compute_stats(
         m = len(items)
         per_category[cat] = CategoryStat(
             count=m,
-            pass_rate=sum(1 for r in items if (r.judge_score or 0) >= 4) / m,
+            pass_rate=sum(1 for r in items if (r.judge_score or 0) >= PASS_SCORE) / m,
             avg_score=sum(r.judge_score or 0 for r in items) / m,
         )
 

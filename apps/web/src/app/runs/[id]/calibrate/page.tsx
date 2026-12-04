@@ -1,17 +1,22 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { CutOffBadge } from "@/components/cut-off-badge";
+import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
+import { QueryError } from "@/components/query-error";
 import { api } from "@/lib/api";
+import { isCutOff } from "@/lib/cut-off";
 import { formatPct } from "@/lib/format";
+import { modelName } from "@/lib/models";
 import type {
   CaseResult,
   HumanScore,
@@ -33,15 +38,17 @@ export default function CalibratePage() {
   const [blind, setBlind] = useState(true);
   const [unscoredOnly, setUnscoredOnly] = useState(false);
 
-  const { data: run, isLoading } = useQuery({
+  const runQuery = useQuery({
     queryKey: runKey(id),
     queryFn: () => api<RunDetail>(`/api/v1/runs/${id}`),
   });
+  const run = runQuery.data;
 
-  const { data: calibration } = useQuery({
+  const calibrationQuery = useQuery({
     queryKey: calibrationKey(id),
     queryFn: () => api<RunCalibration>(`/api/v1/runs/${id}/calibration`),
   });
+  const calibration = calibrationQuery.data;
 
   // Expected behaviour per case, from the test set (same cache as its page).
   const testSetId = run?.test_set_id;
@@ -54,54 +61,33 @@ export default function CalibratePage() {
     (testSet?.cases ?? []).map((c) => [c.id, c.expected_behavior]),
   );
 
-  const upsert = useMutation({
-    mutationFn: ({
-      caseResultId,
-      score,
-      note,
-    }: {
-      caseResultId: string;
-      score: number;
-      note: string | null;
-    }) =>
-      api<HumanScore>(`/api/v1/case-results/${caseResultId}/human-score`, {
-        method: "PUT",
-        body: JSON.stringify({ score, note }),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: runKey(id) });
-      qc.invalidateQueries({ queryKey: calibrationKey(id) });
-    },
-    onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "Save failed");
-    },
-  });
+  // After a save or a clear, refetch everything that counts human scores: this
+  // run and its calibration (both under ["runs", id]) and the studies, whose
+  // pages show "N of M scored".
+  function refreshAfterSave() {
+    qc.invalidateQueries({ queryKey: runKey(id) });
+    qc.invalidateQueries({ queryKey: ["studies"] });
+  }
 
-  const remove = useMutation({
-    mutationFn: (caseResultId: string) =>
-      api(`/api/v1/case-results/${caseResultId}/human-score`, {
-        method: "DELETE",
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: runKey(id) });
-      qc.invalidateQueries({ queryKey: calibrationKey(id) });
-    },
-    onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "Clear failed");
-    },
-  });
-
-  if (isLoading)
+  if (runQuery.isLoading)
     return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (!run) return <p className="text-sm text-destructive">Run not found.</p>;
+  if (!run)
+    return (
+      <QueryError
+        error={runQuery.error ?? new Error("No data returned")}
+        what="run"
+        onRetry={() => runQuery.refetch()}
+      />
+    );
 
-  const scorable = run.case_results.filter(
-    (c) => c.judge_score !== null && c.error === null,
-  );
+  // Every case with an agent output, as the study counts them, including the
+  // ones where the judge call failed: a human can still score those.
+  const scorable = run.case_results.filter((c) => c.agent_output !== null);
   const scoredCount = scorable.filter((c) => c.human_score).length;
   const shown = unscoredOnly
     ? scorable.filter((c) => !c.human_score)
     : scorable;
+  const maxTokens = run.manifest?.max_tokens ?? null;
 
   return (
     <div className="space-y-8">
@@ -120,7 +106,35 @@ export default function CalibratePage() {
           </>
         }
         title="Calibrate the judge"
+        blurb={
+          <>
+            Judge{" "}
+            <span className="font-mono">{modelName(run.judge_model)}</span> ·{" "}
+            {run.test_set_name} · {run.agent_name}
+            {run.agent_version != null && ` v${run.agent_version}`}
+          </>
+        }
       />
+
+      {run.source_run_id && (
+        <div
+          role="note"
+          className="rounded-lg border border-foreground/20 bg-foreground/[0.04] p-4 text-sm"
+        >
+          <p>
+            <span className="font-medium">This run is a re-judge</span> of run{" "}
+            <Link
+              href={`/runs/${run.source_run_id}/calibrate`}
+              className="lime-underline font-mono"
+            >
+              {run.source_run_id.slice(0, 8)}
+            </Link>
+            . Scores you enter here are stored on the re-judge&apos;s rows; a
+            study uses them only for outputs that have no score on the original
+            run.
+          </p>
+        </div>
+      )}
 
       <Card>
         <CardHeader>
@@ -132,7 +146,8 @@ export default function CalibratePage() {
             self-preference). Score these cases yourself 1–5 against the
             expected behaviour, and the metrics show how far the judge agrees
             with you. In blind mode the judge&apos;s score stays hidden until
-            you have scored a case, so it can&apos;t anchor yours.
+            you pick a score, so it can&apos;t anchor your first one. A score
+            you change after seeing the judge&apos;s is counted as changed.
           </p>
           <p>
             <span className="text-foreground">Weighted κ</span> is the headline:
@@ -145,7 +160,18 @@ export default function CalibratePage() {
         </CardContent>
       </Card>
 
-      {calibration && <CalibrationSummary data={calibration} />}
+      {/* The stats failing to load shouldn't stop the scoring below. */}
+      {calibration ? (
+        <CalibrationSummary data={calibration} outputs={scorable.length} />
+      ) : (
+        calibrationQuery.error && (
+          <QueryError
+            error={calibrationQuery.error}
+            what="agreement stats"
+            onRetry={() => calibrationQuery.refetch()}
+          />
+        )
+      )}
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -182,15 +208,15 @@ export default function CalibratePage() {
               cr={cr}
               expected={expectedByCase.get(cr.test_case_id) ?? null}
               blind={blind}
-              onSave={(score, note) =>
-                upsert.mutate({ caseResultId: cr.id, score, note })
-              }
-              onClear={() => remove.mutate(cr.id)}
+              cutOffAt={isCutOff(cr, maxTokens) ? maxTokens : null}
+              onSettled={refreshAfterSave}
             />
           ))}
           {shown.length === 0 && (
             <p className="text-sm text-muted-foreground">
-              Every case is scored.
+              {scorable.length === 0
+                ? "No case has an agent output to score."
+                : "Every case is scored."}
             </p>
           )}
         </div>
@@ -208,21 +234,30 @@ function kappaBand(k: number): string {
   return "Worse than chance.";
 }
 
-function CalibrationSummary({ data }: { data: RunCalibration }) {
+function CalibrationSummary({
+  data,
+  outputs,
+}: {
+  data: RunCalibration;
+  /** Cases listed below (every agent output), so both counts share a base. */
+  outputs: number;
+}) {
   const wk = data.weighted_kappa;
   const hasCi =
     data.weighted_kappa_ci_low !== null && data.weighted_kappa_ci_high !== null;
+  // Before the first score, 0% agreement would be a claim; there is no data yet.
+  const none = data.scored_cases === 0;
 
   return (
     <section className="rounded-lg border border-border bg-card p-6 space-y-5 fade-up">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
         <div>
-          <p className="eyebrow">Scored</p>
+          <p className="eyebrow">Scored by you and the judge</p>
           <p className="text-3xl font-light tabular-nums">
             {data.scored_cases}
             <span className="text-base text-muted-foreground">
               {" "}
-              / {data.total_cases}
+              / {outputs}
             </span>
           </p>
         </div>
@@ -242,7 +277,7 @@ function CalibrationSummary({ data }: { data: RunCalibration }) {
         <div>
           <p className="eyebrow">Exact agreement</p>
           <p className="text-3xl font-light tabular-nums">
-            {formatPct(data.percent_agreement)}
+            {none ? "—" : formatPct(data.percent_agreement)}
           </p>
         </div>
         <div>
@@ -256,7 +291,7 @@ function CalibrationSummary({ data }: { data: RunCalibration }) {
         </div>
       </div>
 
-      {data.scored_cases > 0 && (
+      {!none && (
         <div>
           <p className="eyebrow mb-2">Confusion matrix (judge × human)</p>
           <ConfusionMatrix matrix={data.confusion_matrix} />
@@ -338,48 +373,143 @@ function focusNextRow(from: HTMLElement) {
   next?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
+/** A case's human score as the server holds it; a null score means none. */
+type Saved = { score: number | null; note: string };
+
+const sameSaved = (a: Saved, b: Saved) =>
+  a.score === b.score && a.note === b.note;
+
+/** Writes one value to the server: a score is PUT, a cleared score DELETEd. */
+async function persist(caseResultId: string, next: Saved): Promise<Saved> {
+  const url = `/api/v1/case-results/${caseResultId}/human-score`;
+  if (next.score === null) {
+    await api(url, { method: "DELETE" });
+    return { score: null, note: "" };
+  }
+  const saved = await api<HumanScore>(url, {
+    method: "PUT",
+    body: JSON.stringify({ score: next.score, note: next.note || null }),
+  });
+  return { score: saved.score, note: saved.note ?? "" };
+}
+
+/**
+ * Saves one case's human score so the last click wins. Firing a request per
+ * click let two quick clicks race, and the server could keep the earlier one.
+ * Here at most one request per case is in flight: clicks made meanwhile only
+ * replace the queued value, which is sent once the in-flight request settles,
+ * and only if it differs from what the server then holds.
+ *
+ * `onDone` runs when nothing is left to send, with the last value the server
+ * confirmed and whether the last request failed.
+ */
+function useLastClickWins(
+  caseResultId: string,
+  initial: Saved,
+  onDone: (confirmed: Saved, failed: boolean) => void,
+) {
+  const confirmed = useRef(initial);
+  const inFlight = useRef(false);
+  const queued = useRef<Saved | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function send(next: Saved): Promise<void> {
+    inFlight.current = true;
+    setSaving(true);
+    let failed = false;
+    try {
+      confirmed.current = await persist(caseResultId, next);
+    } catch (err) {
+      failed = true;
+      toast.error(err instanceof Error ? err.message : "Save failed");
+    }
+    inFlight.current = false;
+    const wanted = queued.current;
+    queued.current = null;
+    if (wanted && !sameSaved(wanted, confirmed.current)) return send(wanted);
+    setSaving(false);
+    onDone(confirmed.current, failed);
+  }
+
+  function save(next: Saved) {
+    if (inFlight.current) {
+      queued.current = next; // only the latest click waits
+      return;
+    }
+    // Don't re-send what the server already holds: every re-save counts as an
+    // edit in a study's audit. After a failed save the screen shows the old
+    // value again, so clicking the wanted score retries.
+    if (sameSaved(next, confirmed.current)) return;
+    void send(next);
+  }
+
+  return { save, saving };
+}
+
 function ScoreRow({
   cr,
   expected,
   blind,
-  onSave,
-  onClear,
+  cutOffAt,
+  onSettled,
 }: {
   cr: CaseResult;
   expected: string | null;
   blind: boolean;
-  onSave: (score: number, note: string | null) => void;
-  onClear: () => void;
+  /** The token limit this reply ran into, or null when it wasn't cut off. */
+  cutOffAt: number | null;
+  /** Called when this case's saves have settled, to refetch the counts. */
+  onSettled: () => void;
 }) {
-  const existing = cr.human_score;
-  const [note, setNote] = useState(existing?.note ?? "");
-  const [localScore, setLocalScore] = useState<number | null>(
-    existing?.score ?? null,
+  const server: Saved = {
+    score: cr.human_score?.score ?? null,
+    note: cr.human_score?.note ?? "",
+  };
+  const [localScore, setLocalScore] = useState(server.score);
+  const [note, setNote] = useState(server.note);
+  const [noteFocused, setNoteFocused] = useState(false);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+
+  const { save, saving } = useLastClickWins(
+    cr.id,
+    server,
+    (confirmed, failed) => {
+      if (failed) {
+        // A failed save must not look saved: show what the server still has.
+        setLocalScore(confirmed.score);
+        // Except in a note someone is typing right now; keep their words.
+        if (document.activeElement !== noteRef.current) setNote(confirmed.note);
+      }
+      onSettled();
+    },
   );
 
-  // Reconcile local state when the server-side prop changes (e.g. on refetch).
-  // Adjusting during render is React's documented alternative to a sync effect:
-  // it re-renders before commit instead of causing a second visible pass.
-  const [syncedTo, setSyncedTo] = useState({
-    score: existing?.score ?? null,
-    note: existing?.note ?? "",
-  });
-  if (
-    syncedTo.score !== (existing?.score ?? null) ||
-    syncedTo.note !== (existing?.note ?? "")
-  ) {
-    setSyncedTo({ score: existing?.score ?? null, note: existing?.note ?? "" });
-    setLocalScore(existing?.score ?? null);
-    setNote(existing?.note ?? "");
+  // Take in server changes (the refetch after a save) during render, React's
+  // documented alternative to a sync effect. Two guards: a score whose save is
+  // still on its way is not undone, and a note being typed in, or with edits
+  // the server hasn't seen, is not wiped.
+  const [syncedTo, setSyncedTo] = useState(server);
+  if (!sameSaved(syncedTo, server)) {
+    setSyncedTo(server);
+    if (!saving) setLocalScore(server.score);
+    if (!noteFocused && note === syncedTo.note) setNote(server.note);
   }
 
   const human = localScore;
+  // null when the judge call failed: there is no judge score to show or hide.
+  const judge = cr.judge_score;
   // In blind mode the judge's view appears only once you've committed a score.
   const revealed = !blind || human !== null;
 
   function score(s: number) {
     setLocalScore(s);
-    onSave(s, note || null);
+    save({ score: s, note });
+  }
+
+  function clear() {
+    setLocalScore(null);
+    setNote("");
+    save({ score: null, note: "" });
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -413,9 +543,17 @@ function ScoreRow({
                   : "—"}
               </p>
             </div>
-            {revealed ? (
+            {judge === null ? (
+              <Badge
+                variant="destructive"
+                className="shrink-0"
+                title="The judge call failed for this case, so there is no judge score to compare with. Your score still counts in the study."
+              >
+                judge score unavailable
+              </Badge>
+            ) : revealed ? (
               <Badge variant="secondary" className="shrink-0">
-                judge {cr.judge_score}
+                judge {judge}
               </Badge>
             ) : (
               <Badge variant="default" className="shrink-0">
@@ -427,67 +565,81 @@ function ScoreRow({
           {expected && (
             <div>
               <p className="eyebrow">Expected behaviour</p>
-              <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-                {expected}
-              </p>
+              <Markdown
+                text={expected}
+                className="text-sm text-muted-foreground"
+              />
             </div>
           )}
 
           {cr.agent_output && (
             <div>
-              <p className="eyebrow">Agent output</p>
-              <p className="text-sm whitespace-pre-wrap">{cr.agent_output}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="eyebrow">Agent output</p>
+                {cutOffAt !== null && <CutOffBadge maxTokens={cutOffAt} />}
+              </div>
+              <Markdown text={cr.agent_output} className="text-sm" />
             </div>
           )}
           {revealed && cr.judge_reasoning && (
             <div>
               <p className="eyebrow">Judge reasoning</p>
-              <p className="text-sm text-muted-foreground">
-                {cr.judge_reasoning}
-              </p>
+              <Markdown
+                text={cr.judge_reasoning}
+                className="text-sm text-muted-foreground"
+              />
             </div>
           )}
 
           <div className="space-y-2">
             <p className="eyebrow">Your score</p>
-            <div className="flex items-center gap-1.5">
-              {SCORES.map((s) => {
-                const selected = human === s;
-                const matchesJudge = revealed && cr.judge_score === s;
-                return (
-                  <Button
-                    key={s}
-                    type="button"
-                    size="sm"
-                    variant={selected ? "primary" : "outline"}
-                    aria-pressed={selected}
-                    onClick={() => score(s)}
-                    className={
-                      !selected && matchesJudge
-                        ? "border-foreground/40"
-                        : undefined
-                    }
-                  >
-                    {s}
-                  </Button>
-                );
-              })}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                role="group"
+                aria-label="Your score, 1 to 5"
+                className="flex items-center gap-1.5"
+              >
+                {SCORES.map((s) => {
+                  const selected = human === s;
+                  const matchesJudge = revealed && judge === s;
+                  return (
+                    <Button
+                      key={s}
+                      type="button"
+                      size="sm"
+                      variant={selected ? "primary" : "outline"}
+                      aria-pressed={selected}
+                      onClick={() => score(s)}
+                      className={
+                        !selected && matchesJudge
+                          ? "border-foreground/40"
+                          : undefined
+                      }
+                    >
+                      {s}
+                    </Button>
+                  );
+                })}
+              </div>
+              {saving && (
+                <span className="ml-2 text-xs text-muted-foreground">
+                  Saving…
+                </span>
+              )}
               {human !== null && (
                 <>
                   <span className="ml-2 text-xs text-muted-foreground">
-                    {human === cr.judge_score
-                      ? "agrees with judge"
-                      : `judge ${cr.judge_score} · Δ ${human - (cr.judge_score ?? 0)}`}
+                    {judge === null
+                      ? "no judge score to compare"
+                      : human === judge
+                        ? "agrees with judge"
+                        : `judge ${judge} · Δ ${human - judge}`}
                   </span>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    onClick={() => {
-                      setLocalScore(null);
-                      setNote("");
-                      onClear();
-                    }}
+                    onClick={clear}
                     className="ml-auto text-muted-foreground"
                   >
                     Clear
@@ -500,12 +652,15 @@ function ScoreRow({
           <div>
             <p className="eyebrow mb-1">Note (optional)</p>
             <Textarea
+              ref={noteRef}
+              aria-label="Note on your score (optional)"
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              onFocus={() => setNoteFocused(true)}
               onBlur={() => {
-                if (human !== null && note !== (existing?.note ?? "")) {
-                  onSave(human, note || null);
-                }
+                setNoteFocused(false);
+                // A note is stored with its score, so it needs one to save.
+                if (human !== null) save({ score: human, note });
               }}
               placeholder="Why this score?"
               className="text-sm"

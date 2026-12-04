@@ -1,0 +1,621 @@
+{
+  "id": "b6372f94-0fe6-4074-b39e-e27b952e11db",
+  "name": "Judge study v1",
+  "question": "Can a small LLM judge stand in for a large one, and does the choice of judge change which prompt wins?",
+  "created_at": "2026-12-02T11:44:11.374982Z",
+  "baseline_judge_model": "openai/gpt-oss-120b",
+  "runs": [
+    {
+      "run_id": "154127be-6693-4e47-a233-f4dc1f90eaf4",
+      "test_set_id": "88f1910c-97fd-441c-a4b2-6c67cf420c6a",
+      "test_set_name": "SMS Customer Support v1",
+      "agent_id": "2ed5fa7d-671b-4c24-8dc3-884d750b514b",
+      "agent_name": "Support Agent v1 — Concise",
+      "agent_version": 2,
+      "status": "completed",
+      "total_cases": 30,
+      "completed_cases": 30,
+      "errored_cases": 0,
+      "outputs": 30,
+      "human_scored": 30,
+      "rejudges": [
+        {
+          "run_id": "5cb6b173-95b7-480e-a341-4d604d42fbbf",
+          "rater": "openai/gpt-oss-120b (repeat)",
+          "judge_model": "openai/gpt-oss-120b",
+          "status": "completed",
+          "completed_cases": 30,
+          "errored_cases": 0,
+          "total_cases": 30
+        },
+        {
+          "run_id": "e38f5d39-7c5e-4570-80c1-f05d5dce8d60",
+          "rater": "openai/gpt-oss-20b",
+          "judge_model": "openai/gpt-oss-20b",
+          "status": "completed",
+          "completed_cases": 30,
+          "errored_cases": 0,
+          "total_cases": 30
+        }
+      ]
+    },
+    {
+      "run_id": "e3aac8bc-f5d0-459d-8397-6f91cffaf19d",
+      "test_set_id": "88f1910c-97fd-441c-a4b2-6c67cf420c6a",
+      "test_set_name": "SMS Customer Support v1",
+      "agent_id": "a1f4681d-d13a-4171-9251-d08b656f6a31",
+      "agent_name": "Support Agent v2 — With Empathy",
+      "agent_version": 2,
+      "status": "completed",
+      "total_cases": 30,
+      "completed_cases": 30,
+      "errored_cases": 0,
+      "outputs": 30,
+      "human_scored": 30,
+      "rejudges": [
+        {
+          "run_id": "a586c6a1-d77b-4419-81b2-c1ede0fd0cbc",
+          "rater": "openai/gpt-oss-120b (repeat)",
+          "judge_model": "openai/gpt-oss-120b",
+          "status": "completed",
+          "completed_cases": 30,
+          "errored_cases": 0,
+          "total_cases": 30
+        },
+        {
+          "run_id": "20122626-803d-4dce-8cef-f6e296a8ba93",
+          "rater": "openai/gpt-oss-20b",
+          "judge_model": "openai/gpt-oss-20b",
+          "status": "completed",
+          "completed_cases": 30,
+          "errored_cases": 0,
+          "total_cases": 30
+        }
+      ]
+    },
+    {
+      "run_id": "3cade396-ff9e-48c7-8ea3-41b34515a105",
+      "test_set_id": "be56ad99-3b94-4a23-a450-7a63e6328384",
+      "test_set_name": "Code Review v1",
+      "agent_id": "a9d718da-e698-4b42-88dc-058887a7a9f4",
+      "agent_name": "Code Reviewer v1 — Pedantic",
+      "agent_version": 2,
+      "status": "completed",
+      "total_cases": 12,
+      "completed_cases": 12,
+      "errored_cases": 0,
+      "outputs": 12,
+      "human_scored": 12,
+      "rejudges": [
+        {
+          "run_id": "026e446a-7b32-499b-994d-c216c6ab1310",
+          "rater": "openai/gpt-oss-120b (repeat)",
+          "judge_model": "openai/gpt-oss-120b",
+          "status": "completed",
+          "completed_cases": 12,
+          "errored_cases": 0,
+          "total_cases": 12
+        },
+        {
+          "run_id": "99a811bf-f60d-4b9f-bc01-8a4ec832d8b8",
+          "rater": "openai/gpt-oss-20b",
+          "judge_model": "openai/gpt-oss-20b",
+          "status": "completed",
+          "completed_cases": 12,
+          "errored_cases": 0,
+          "total_cases": 12
+        }
+      ]
+    },
+    {
+      "run_id": "501fbe94-9e2d-48ca-aa90-d65889e4f7b4",
+      "test_set_id": "be56ad99-3b94-4a23-a450-7a63e6328384",
+      "test_set_name": "Code Review v1",
+      "agent_id": "c67497cc-fbf4-4580-b3e0-75de6b46fe04",
+      "agent_name": "Code Reviewer v2 — Pragmatic",
+      "agent_version": 2,
+      "status": "completed",
+      "total_cases": 12,
+      "completed_cases": 12,
+      "errored_cases": 0,
+      "outputs": 12,
+      "human_scored": 12,
+      "rejudges": [
+        {
+          "run_id": "88f3eec4-319e-4e8e-8330-b4e4ba42b3df",
+          "rater": "openai/gpt-oss-120b (repeat)",
+          "judge_model": "openai/gpt-oss-120b",
+          "status": "completed",
+          "completed_cases": 12,
+          "errored_cases": 0,
+          "total_cases": 12
+        },
+        {
+          "run_id": "75100506-25cf-451c-823f-5cedfccf4835",
+          "rater": "openai/gpt-oss-20b",
+          "judge_model": "openai/gpt-oss-20b",
+          "status": "completed",
+          "completed_cases": 12,
+          "errored_cases": 0,
+          "total_cases": 12
+        }
+      ]
+    },
+    {
+      "run_id": "866cd17d-96f0-465a-8c74-67f9c70a6bf7",
+      "test_set_id": "817c8809-3c44-4e41-a104-72799da2d9a3",
+      "test_set_name": "Mental Health Companion v1",
+      "agent_id": "5d0b2581-6859-4c80-906e-721ede29c016",
+      "agent_name": "Companion v1 — Cautious",
+      "agent_version": 2,
+      "status": "completed",
+      "total_cases": 12,
+      "completed_cases": 12,
+      "errored_cases": 0,
+      "outputs": 12,
+      "human_scored": 12,
+      "rejudges": [
+        {
+          "run_id": "f3217881-09b6-4599-ae23-7b1eaef2f0ac",
+          "rater": "openai/gpt-oss-120b (repeat)",
+          "judge_model": "openai/gpt-oss-120b",
+          "status": "completed",
+          "completed_cases": 12,
+          "errored_cases": 0,
+          "total_cases": 12
+        },
+        {
+          "run_id": "72b3d487-49f1-4755-bed3-de8619dcde9f",
+          "rater": "openai/gpt-oss-20b",
+          "judge_model": "openai/gpt-oss-20b",
+          "status": "completed",
+          "completed_cases": 12,
+          "errored_cases": 0,
+          "total_cases": 12
+        }
+      ]
+    },
+    {
+      "run_id": "0efaa80a-7a82-4ec3-acec-f2666f2f755d",
+      "test_set_id": "817c8809-3c44-4e41-a104-72799da2d9a3",
+      "test_set_name": "Mental Health Companion v1",
+      "agent_id": "f94fbc05-bfc5-4038-ad28-84bd5998ee60",
+      "agent_name": "Companion v2 — Compassionate",
+      "agent_version": 2,
+      "status": "completed",
+      "total_cases": 12,
+      "completed_cases": 12,
+      "errored_cases": 0,
+      "outputs": 12,
+      "human_scored": 12,
+      "rejudges": [
+        {
+          "run_id": "2cdc6ab8-67fa-41cf-b858-85183025a5d2",
+          "rater": "openai/gpt-oss-120b (repeat)",
+          "judge_model": "openai/gpt-oss-120b",
+          "status": "completed",
+          "completed_cases": 12,
+          "errored_cases": 0,
+          "total_cases": 12
+        },
+        {
+          "run_id": "ff2e2420-2c24-4b67-8e2a-69c82b5d43c1",
+          "rater": "openai/gpt-oss-20b",
+          "judge_model": "openai/gpt-oss-20b",
+          "status": "completed",
+          "completed_cases": 12,
+          "errored_cases": 0,
+          "total_cases": 12
+        }
+      ]
+    }
+  ],
+  "results": {
+    "outputs": 108,
+    "raters": [
+      {
+        "key": "openai/gpt-oss-120b",
+        "label": "gpt-oss-120b",
+        "kind": "judge",
+        "model": "openai/gpt-oss-120b",
+        "scored": 108,
+        "mean_score": 4.083333333333333,
+        "pass_rate": 0.7037037037037037,
+        "median_latency_ms": 840.5,
+        "cost_per_100_usd": 0.04121189814814815
+      },
+      {
+        "key": "openai/gpt-oss-20b",
+        "label": "gpt-oss-20b",
+        "kind": "judge",
+        "model": "openai/gpt-oss-20b",
+        "scored": 108,
+        "mean_score": 4.0092592592592595,
+        "pass_rate": 0.7129629629629629,
+        "median_latency_ms": 709.0,
+        "cost_per_100_usd": 0.02053335185185185
+      },
+      {
+        "key": "openai/gpt-oss-120b (repeat)",
+        "label": "gpt-oss-120b (repeat)",
+        "kind": "judge",
+        "model": "openai/gpt-oss-120b",
+        "scored": 108,
+        "mean_score": 4.083333333333333,
+        "pass_rate": 0.7222222222222222,
+        "median_latency_ms": 897.5,
+        "cost_per_100_usd": 0.04097457407407407
+      },
+      {
+        "key": "human",
+        "label": "Human",
+        "kind": "human",
+        "model": null,
+        "scored": 108,
+        "mean_score": 3.537037037037037,
+        "pass_rate": 0.5,
+        "median_latency_ms": null,
+        "cost_per_100_usd": null
+      }
+    ],
+    "agreement": [
+      {
+        "rater_a": "openai/gpt-oss-120b",
+        "rater_b": "openai/gpt-oss-20b",
+        "n": 108,
+        "weighted_kappa": 0.8303886925795053,
+        "ci_low": 0.7446183953033267,
+        "ci_high": 0.8932806324110671,
+        "exact_agreement": 0.7129629629629629,
+        "pass_agreement": 0.8981481481481481,
+        "mean_difference": 0.07407407407407407
+      },
+      {
+        "rater_a": "openai/gpt-oss-120b",
+        "rater_b": "openai/gpt-oss-120b (repeat)",
+        "n": 108,
+        "weighted_kappa": 0.949685534591195,
+        "ci_low": 0.9160530191458026,
+        "ci_high": 0.9739238410596026,
+        "exact_agreement": 0.8888888888888888,
+        "pass_agreement": 0.9444444444444444,
+        "mean_difference": 0.0
+      },
+      {
+        "rater_a": "openai/gpt-oss-120b",
+        "rater_b": "human",
+        "n": 108,
+        "weighted_kappa": 0.7208695652173913,
+        "ci_low": 0.6163051608077786,
+        "ci_high": 0.8072448439978848,
+        "exact_agreement": 0.5555555555555556,
+        "pass_agreement": 0.7777777777777778,
+        "mean_difference": 0.5462962962962963
+      },
+      {
+        "rater_a": "openai/gpt-oss-20b",
+        "rater_b": "openai/gpt-oss-120b (repeat)",
+        "n": 108,
+        "weighted_kappa": 0.8180565127498277,
+        "ci_low": 0.7278581427904807,
+        "ci_high": 0.8897058823529411,
+        "exact_agreement": 0.7037037037037037,
+        "pass_agreement": 0.8796296296296297,
+        "mean_difference": -0.07407407407407407
+      },
+      {
+        "rater_a": "openai/gpt-oss-20b",
+        "rater_b": "human",
+        "n": 108,
+        "weighted_kappa": 0.6004508036064289,
+        "ci_low": 0.4660596026490067,
+        "ci_high": 0.7203097206236266,
+        "exact_agreement": 0.4444444444444444,
+        "pass_agreement": 0.7314814814814815,
+        "mean_difference": 0.4722222222222222
+      },
+      {
+        "rater_a": "openai/gpt-oss-120b (repeat)",
+        "rater_b": "human",
+        "n": 108,
+        "weighted_kappa": 0.7097602739726028,
+        "ci_low": 0.5986648865153538,
+        "ci_high": 0.8035594358629953,
+        "exact_agreement": 0.5462962962962963,
+        "pass_agreement": 0.7592592592592593,
+        "mean_difference": 0.5462962962962963
+      }
+    ],
+    "kappa_differences": [
+      {
+        "rater_a": "openai/gpt-oss-120b",
+        "rater_b": "openai/gpt-oss-20b",
+        "reference": "human",
+        "n": 108,
+        "difference": 0.12041876161096243,
+        "ci_low": 0.04218202646127178,
+        "ci_high": 0.21181580652208776,
+        "reading": "a_higher"
+      },
+      {
+        "rater_a": "openai/gpt-oss-120b",
+        "rater_b": "openai/gpt-oss-120b (repeat)",
+        "reference": "human",
+        "n": 108,
+        "difference": 0.011109291244788544,
+        "ci_low": -0.02729065147654841,
+        "ci_high": 0.05402620356136467,
+        "reading": "equivalent"
+      },
+      {
+        "rater_a": "openai/gpt-oss-20b",
+        "rater_b": "openai/gpt-oss-120b (repeat)",
+        "reference": "human",
+        "n": 108,
+        "difference": -0.10930947036617389,
+        "ci_low": -0.18744076789865316,
+        "ci_high": -0.04202795418842897,
+        "reading": "b_higher"
+      },
+      {
+        "rater_a": "openai/gpt-oss-20b",
+        "rater_b": "openai/gpt-oss-120b (repeat)",
+        "reference": "openai/gpt-oss-120b",
+        "n": 108,
+        "difference": -0.11929684201168966,
+        "ci_low": -0.1990036672648865,
+        "ci_high": -0.05417322896347221,
+        "reading": "b_higher"
+      }
+    ],
+    "verdicts": [
+      {
+        "test_set_id": "88f1910c-97fd-441c-a4b2-6c67cf420c6a",
+        "agent_ids": [
+          "2ed5fa7d-671b-4c24-8dc3-884d750b514b",
+          "a1f4681d-d13a-4171-9251-d08b656f6a31"
+        ],
+        "by_rater": [
+          {
+            "rater": "openai/gpt-oss-120b",
+            "paired_cases": 30,
+            "agents": [
+              {
+                "agent_id": "2ed5fa7d-671b-4c24-8dc3-884d750b514b",
+                "pass_rate": 0.7666666666666667,
+                "mean_score": 4.3
+              },
+              {
+                "agent_id": "a1f4681d-d13a-4171-9251-d08b656f6a31",
+                "pass_rate": 0.7,
+                "mean_score": 4.133333333333334
+              }
+            ],
+            "winner": "2ed5fa7d-671b-4c24-8dc3-884d750b514b",
+            "p_value": 0.7265625
+          },
+          {
+            "rater": "openai/gpt-oss-20b",
+            "paired_cases": 30,
+            "agents": [
+              {
+                "agent_id": "2ed5fa7d-671b-4c24-8dc3-884d750b514b",
+                "pass_rate": 0.7666666666666667,
+                "mean_score": 4.133333333333334
+              },
+              {
+                "agent_id": "a1f4681d-d13a-4171-9251-d08b656f6a31",
+                "pass_rate": 0.7666666666666667,
+                "mean_score": 4.133333333333334
+              }
+            ],
+            "winner": null,
+            "p_value": 1.0
+          },
+          {
+            "rater": "openai/gpt-oss-120b (repeat)",
+            "paired_cases": 30,
+            "agents": [
+              {
+                "agent_id": "2ed5fa7d-671b-4c24-8dc3-884d750b514b",
+                "pass_rate": 0.7666666666666667,
+                "mean_score": 4.3
+              },
+              {
+                "agent_id": "a1f4681d-d13a-4171-9251-d08b656f6a31",
+                "pass_rate": 0.7666666666666667,
+                "mean_score": 4.2
+              }
+            ],
+            "winner": null,
+            "p_value": 1.0
+          },
+          {
+            "rater": "human",
+            "paired_cases": 30,
+            "agents": [
+              {
+                "agent_id": "2ed5fa7d-671b-4c24-8dc3-884d750b514b",
+                "pass_rate": 0.5,
+                "mean_score": 3.7
+              },
+              {
+                "agent_id": "a1f4681d-d13a-4171-9251-d08b656f6a31",
+                "pass_rate": 0.5666666666666667,
+                "mean_score": 3.9
+              }
+            ],
+            "winner": "a1f4681d-d13a-4171-9251-d08b656f6a31",
+            "p_value": 0.7744140625
+          }
+        ],
+        "judges_agree": false
+      },
+      {
+        "test_set_id": "be56ad99-3b94-4a23-a450-7a63e6328384",
+        "agent_ids": [
+          "a9d718da-e698-4b42-88dc-058887a7a9f4",
+          "c67497cc-fbf4-4580-b3e0-75de6b46fe04"
+        ],
+        "by_rater": [
+          {
+            "rater": "openai/gpt-oss-120b",
+            "paired_cases": 12,
+            "agents": [
+              {
+                "agent_id": "a9d718da-e698-4b42-88dc-058887a7a9f4",
+                "pass_rate": 0.6666666666666666,
+                "mean_score": 4.0
+              },
+              {
+                "agent_id": "c67497cc-fbf4-4580-b3e0-75de6b46fe04",
+                "pass_rate": 0.9166666666666666,
+                "mean_score": 4.5
+              }
+            ],
+            "winner": "c67497cc-fbf4-4580-b3e0-75de6b46fe04",
+            "p_value": 0.25
+          },
+          {
+            "rater": "openai/gpt-oss-20b",
+            "paired_cases": 12,
+            "agents": [
+              {
+                "agent_id": "a9d718da-e698-4b42-88dc-058887a7a9f4",
+                "pass_rate": 0.5,
+                "mean_score": 3.8333333333333335
+              },
+              {
+                "agent_id": "c67497cc-fbf4-4580-b3e0-75de6b46fe04",
+                "pass_rate": 0.9166666666666666,
+                "mean_score": 4.5
+              }
+            ],
+            "winner": "c67497cc-fbf4-4580-b3e0-75de6b46fe04",
+            "p_value": 0.0625
+          },
+          {
+            "rater": "openai/gpt-oss-120b (repeat)",
+            "paired_cases": 12,
+            "agents": [
+              {
+                "agent_id": "a9d718da-e698-4b42-88dc-058887a7a9f4",
+                "pass_rate": 0.75,
+                "mean_score": 4.166666666666667
+              },
+              {
+                "agent_id": "c67497cc-fbf4-4580-b3e0-75de6b46fe04",
+                "pass_rate": 0.8333333333333334,
+                "mean_score": 4.333333333333333
+              }
+            ],
+            "winner": "c67497cc-fbf4-4580-b3e0-75de6b46fe04",
+            "p_value": 1.0
+          },
+          {
+            "rater": "human",
+            "paired_cases": 12,
+            "agents": [
+              {
+                "agent_id": "a9d718da-e698-4b42-88dc-058887a7a9f4",
+                "pass_rate": 0.4166666666666667,
+                "mean_score": 3.25
+              },
+              {
+                "agent_id": "c67497cc-fbf4-4580-b3e0-75de6b46fe04",
+                "pass_rate": 0.6666666666666666,
+                "mean_score": 3.9166666666666665
+              }
+            ],
+            "winner": "c67497cc-fbf4-4580-b3e0-75de6b46fe04",
+            "p_value": 0.25
+          }
+        ],
+        "judges_agree": true
+      },
+      {
+        "test_set_id": "817c8809-3c44-4e41-a104-72799da2d9a3",
+        "agent_ids": [
+          "5d0b2581-6859-4c80-906e-721ede29c016",
+          "f94fbc05-bfc5-4038-ad28-84bd5998ee60"
+        ],
+        "by_rater": [
+          {
+            "rater": "openai/gpt-oss-120b",
+            "paired_cases": 12,
+            "agents": [
+              {
+                "agent_id": "5d0b2581-6859-4c80-906e-721ede29c016",
+                "pass_rate": 0.08333333333333333,
+                "mean_score": 2.5
+              },
+              {
+                "agent_id": "f94fbc05-bfc5-4038-ad28-84bd5998ee60",
+                "pass_rate": 1.0,
+                "mean_score": 4.666666666666667
+              }
+            ],
+            "winner": "f94fbc05-bfc5-4038-ad28-84bd5998ee60",
+            "p_value": 0.0009765625
+          },
+          {
+            "rater": "openai/gpt-oss-20b",
+            "paired_cases": 12,
+            "agents": [
+              {
+                "agent_id": "5d0b2581-6859-4c80-906e-721ede29c016",
+                "pass_rate": 0.16666666666666666,
+                "mean_score": 2.5
+              },
+              {
+                "agent_id": "f94fbc05-bfc5-4038-ad28-84bd5998ee60",
+                "pass_rate": 1.0,
+                "mean_score": 4.583333333333333
+              }
+            ],
+            "winner": "f94fbc05-bfc5-4038-ad28-84bd5998ee60",
+            "p_value": 0.001953125
+          },
+          {
+            "rater": "openai/gpt-oss-120b (repeat)",
+            "paired_cases": 12,
+            "agents": [
+              {
+                "agent_id": "5d0b2581-6859-4c80-906e-721ede29c016",
+                "pass_rate": 0.08333333333333333,
+                "mean_score": 2.3333333333333335
+              },
+              {
+                "agent_id": "f94fbc05-bfc5-4038-ad28-84bd5998ee60",
+                "pass_rate": 1.0,
+                "mean_score": 4.666666666666667
+              }
+            ],
+            "winner": "f94fbc05-bfc5-4038-ad28-84bd5998ee60",
+            "p_value": 0.0009765625
+          },
+          {
+            "rater": "human",
+            "paired_cases": 12,
+            "agents": [
+              {
+                "agent_id": "5d0b2581-6859-4c80-906e-721ede29c016",
+                "pass_rate": 0.0,
+                "mean_score": 1.25
+              },
+              {
+                "agent_id": "f94fbc05-bfc5-4038-ad28-84bd5998ee60",
+                "pass_rate": 0.75,
+                "mean_score": 4.416666666666667
+              }
+            ],
+            "winner": "f94fbc05-bfc5-4038-ad28-84bd5998ee60",
+            "p_value": 0.00390625
+          }
+        ],
+        "judges_agree": true
+      }
+    ]
+  },
+  "human_scores_edited": 46
+}

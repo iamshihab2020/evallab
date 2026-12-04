@@ -187,7 +187,11 @@ class CompareInsight(Base):
 
 class CaseResult(Base):
     __tablename__ = "case_results"
-    __table_args__ = (Index("ix_case_results_run_id_judge_score", "run_id", "judge_score"),)
+    __table_args__ = (
+        Index("ix_case_results_run_id_judge_score", "run_id", "judge_score"),
+        # One result per case: two retries at once must not store a case twice.
+        UniqueConstraint("run_id", "test_case_id", name="uq_case_results_run_case"),
+    )
 
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     run_id: Mapped[UUID] = mapped_column(
@@ -246,3 +250,41 @@ class HumanScore(Base):
     )
 
     case_result: Mapped["CaseResult"] = relationship(back_populates="human_score")
+
+
+class Study(Base):
+    """A judge study: a fixed set of baseline runs, one per (test set, agent).
+
+    The baseline runs share one judge. Their stored outputs are scored again by
+    re-judge runs (found through runs.source_run_id) and by a human in the
+    calibration view, and services/study.py compares those raters.
+    """
+
+    __tablename__ = "studies"
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(nullable=False, unique=True)
+    question: Mapped[str | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
+
+    runs: Mapped[list["StudyRun"]] = relationship(
+        back_populates="study",
+        cascade="all, delete-orphan",
+        order_by="StudyRun.position",
+        lazy="selectin",
+    )
+
+
+class StudyRun(Base):
+    __tablename__ = "study_runs"
+
+    study_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("studies.id", ondelete="CASCADE"), primary_key=True
+    )
+    # No cascade: delete_run refuses to delete a run a study pins.
+    run_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("runs.id"), primary_key=True, index=True
+    )
+    position: Mapped[int] = mapped_column(nullable=False, default=0)
+
+    study: Mapped["Study"] = relationship(back_populates="runs")

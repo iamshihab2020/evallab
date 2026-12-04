@@ -1,36 +1,60 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const KEY = "evallab.tour.completed";
 
 const STEPS = [
   {
     title: "Welcome to EvalLab",
-    body: "Build evals in four steps. Each one unlocks the next. We'll walk you through it.",
+    body: "EvalLab scores LLM agents with an LLM judge, then checks the judge against people. Five steps, each one unlocks the next.",
   },
   {
-    title: "Step 01 — Test set",
-    body: "A list of inputs your agent should handle. Make one from scratch, or load the SMS Support demo (30 cases) with one click.",
+    title: "Step 1 · Test set",
+    body: "A list of inputs your agent should handle, each with the behaviour you expect. Write your own, or load a seeded one.",
   },
   {
-    title: "Step 02 — Agent",
-    body: "A prompt + model under evaluation. The thing being scored.",
+    title: "Step 2 · Agent",
+    body: "A prompt and a model: the thing being scored. Editing an agent saves a new version, so old runs stay reproducible.",
   },
   {
-    title: "Step 03 — Run",
-    body: "Score one agent against one test set. ~2 min for 30 cases. The judge LLM scores 1–5 against the expected behavior.",
+    title: "Step 3 · Run",
+    body: "Score one agent on one test set. A judge model scores each answer 1–5 against the expected behaviour; 4 or more passes.",
   },
   {
-    title: "Step 04 — Compare",
-    body: "Diff two runs side by side. See what improved, regressed, or stayed the same.",
+    title: "Step 4 · Compare",
+    body: "Put two runs side by side. A sign test on the cases that flipped between pass and fail says whether the difference is likely real.",
+  },
+  {
+    title: "Step 5 · Study",
+    body: "Score outputs yourself in blind mode, re-score them with other judges, and see how far each judge agrees with you.",
   },
 ];
 
+function markSeen() {
+  try {
+    localStorage.setItem(KEY, "true");
+  } catch {
+    // Storage blocked: the tour may show again, nothing worse.
+  }
+}
+
+/**
+ * The first-visit walkthrough. Built on the Radix dialog, so focus is trapped
+ * inside, Escape closes it and the title and body are announced. However it is
+ * closed (Skip, Escape, a click outside, or the last step) it counts as seen.
+ */
 export function Tour() {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState(0);
 
@@ -40,99 +64,97 @@ export function Tour() {
       setOpen(true);
     };
     window.addEventListener("evallab:tour-open", onOpen);
-    // Auto-show on first ever visit
-    try {
-      const done = localStorage.getItem(KEY);
-      if (!done) onOpen();
-    } catch {}
     return () => window.removeEventListener("evallab:tour-open", onOpen);
   }, []);
 
-  function close(markDone = true) {
-    setOpen(false);
-    if (markDone) {
-      try {
-        localStorage.setItem(KEY, "true");
-      } catch {}
-    }
+  useEffect(() => {
+    // Not over the landing page: a first-time reader there should see the
+    // study, not a modal. Inside the app it opens once.
+    if (pathname === "/") return;
+    let seen = true;
+    try {
+      seen = localStorage.getItem(KEY) !== null;
+    } catch {}
+    if (seen) return;
+    // Deferred so the open isn't a synchronous setState inside the effect.
+    const id = window.setTimeout(() => {
+      setStep(0);
+      setOpen(true);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [pathname]);
+
+  function onOpenChange(next: boolean) {
+    setOpen(next);
+    if (!next) markSeen();
   }
 
   const current = STEPS[step];
   const isLast = step === STEPS.length - 1;
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-background/70 backdrop-blur-sm"
-          onClick={() => close(false)}
-        >
-          <motion.div
-            initial={{ y: 20, opacity: 0, scale: 0.98 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 10, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 380, damping: 30 }}
-            className="relative max-w-md w-full bg-card border border-border rounded-xl shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton={false}
+        className="gap-5 p-6 sm:max-w-md"
+        aria-describedby="tour-body"
+      >
+        <div className="flex items-center justify-between">
+          <span
+            className="font-mono text-xs text-muted-foreground"
+            aria-label={`Step ${step + 1} of ${STEPS.length}`}
           >
-            <div className="p-6 space-y-5">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-muted-foreground">
-                  {String(step + 1).padStart(2, "0")} /{" "}
-                  {String(STEPS.length).padStart(2, "0")}
-                </span>
-                <button
-                  onClick={() => close()}
-                  className="text-xs text-muted-foreground hover:text-foreground"
-                >
-                  Skip
-                </button>
-              </div>
-              <div className="space-y-2">
-                <h2 className="text-xl font-medium tracking-tight">
-                  {current.title}
-                </h2>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  {current.body}
-                </p>
-              </div>
-              <div className="flex items-center gap-1 pt-1">
-                {STEPS.map((_, i) => (
-                  <span
-                    key={i}
-                    className={`h-0.5 flex-1 rounded-full transition-colors ${
-                      i <= step ? "bg-foreground" : "bg-border"
-                    }`}
-                  />
-                ))}
-              </div>
-              <div className="flex items-center justify-between pt-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setStep((s) => Math.max(0, s - 1))}
-                  disabled={step === 0}
-                >
-                  Back
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    if (isLast) close();
-                    else setStep((s) => s + 1);
-                  }}
-                >
-                  {isLast ? "Start building" : "Next"}
-                </Button>
-              </div>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+            {String(step + 1).padStart(2, "0")} /{" "}
+            {String(STEPS.length).padStart(2, "0")}
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+            Skip
+          </Button>
+        </div>
+        <div className="space-y-2" aria-live="polite">
+          <DialogTitle className="text-xl font-medium tracking-tight">
+            {current.title}
+          </DialogTitle>
+          <DialogDescription
+            id="tour-body"
+            className="text-sm leading-relaxed text-muted-foreground"
+          >
+            {current.body}
+          </DialogDescription>
+        </div>
+        <div aria-hidden className="flex items-center gap-1">
+          {STEPS.map((_, i) => (
+            <span
+              key={i}
+              className={`h-0.5 flex-1 rounded-full transition-colors ${
+                i <= step ? "bg-foreground" : "bg-border"
+              }`}
+            />
+          ))}
+        </div>
+        <div className="flex items-center justify-between">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setStep((s) => Math.max(0, s - 1))}
+            disabled={step === 0}
+          >
+            Back
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            // Focus lands here first, so Enter walks through the tour.
+            autoFocus
+            onClick={() => {
+              if (isLast) onOpenChange(false);
+              else setStep((s) => s + 1);
+            }}
+          >
+            {isLast ? "Start building" : "Next"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

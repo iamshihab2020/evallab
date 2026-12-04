@@ -136,10 +136,29 @@ export type Run = {
   source_run_id: string | null;
 };
 
-export type RunListItem = Run & {
+/**
+ * The runs-list row, field for field as schemas.py:RunListItem. Not `Run & {}`:
+ * the list endpoint leaves out agent_version_id, judge_rubric_id and error, and
+ * typing them as present let code group on a field that is always undefined.
+ */
+export type RunListItem = {
+  id: string;
+  test_set_id: string;
   test_set_name: string;
+  agent_id: string;
   agent_name: string;
+  agent_version: number | null;
+  judge_model: string;
+  judge_rubric_version: number | null;
+  config_hash: string | null;
+  status: RunStatus;
+  started_at: string;
+  completed_at: string | null;
+  total_cases: number;
+  completed_cases: number;
+  errored_cases: number;
   pass_rate: number | null;
+  source_run_id: string | null;
 };
 
 export type HumanScore = {
@@ -321,4 +340,122 @@ export type PassFlipTest = {
   p_value: number;
   alpha: number;
   verdict: "likely_real" | "inconclusive" | "no_flips";
+};
+
+// --- Studies ---
+
+export type StudyListItem = {
+  id: string;
+  name: string;
+  question: string | null;
+  created_at: string;
+  run_count: number;
+};
+
+export type StudyRejudge = {
+  run_id: string;
+  rater: string;
+  judge_model: string;
+  status: RunStatus;
+  completed_cases: number;
+  errored_cases: number;
+  total_cases: number;
+};
+
+/** One baseline run of a study: its re-judges and how much of it a human scored. */
+export type StudyRunInfo = {
+  run_id: string;
+  test_set_id: string;
+  test_set_name: string;
+  agent_id: string;
+  agent_name: string;
+  agent_version: number | null;
+  status: RunStatus;
+  total_cases: number;
+  completed_cases: number;
+  errored_cases: number;
+  outputs: number;
+  human_scored: number;
+  rejudges: StudyRejudge[];
+};
+
+export type StudyRaterSummary = {
+  key: string;
+  label: string;
+  kind: "judge" | "human";
+  model: string | null;
+  scored: number;
+  mean_score: number | null;
+  pass_rate: number | null;
+  median_latency_ms: number | null;
+  cost_per_100_usd: number | null;
+};
+
+export type StudyPairAgreement = {
+  rater_a: string;
+  rater_b: string;
+  /** Outputs both raters scored. */
+  n: number;
+  weighted_kappa: number | null;
+  /** 95% bootstrap interval; null below 10 shared outputs. */
+  ci_low: number | null;
+  ci_high: number | null;
+  exact_agreement: number | null;
+  pass_agreement: number | null;
+  /** Mean of (a - b): positive means rater a scores higher. */
+  mean_difference: number | null;
+};
+
+export type StudyRaterVerdict = {
+  rater: string;
+  paired_cases: number;
+  agents: {
+    agent_id: string;
+    pass_rate: number | null;
+    mean_score: number | null;
+  }[];
+  /** null for a tie, or when the rater scored no case for every agent. */
+  winner: string | null;
+  p_value: number | null;
+};
+
+export type StudyTestSetVerdict = {
+  test_set_id: string;
+  agent_ids: string[];
+  by_rater: StudyRaterVerdict[];
+  judges_agree: boolean | null;
+};
+
+/**
+ * Is one judge closer to a reference rater than another?
+ * difference = κ(rater_a, reference) − κ(rater_b, reference), over outputs all
+ * three scored, with a paired bootstrap 95% interval.
+ */
+export type StudyKappaDifference = {
+  rater_a: string;
+  rater_b: string;
+  reference: string;
+  n: number;
+  difference: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  /** The protocol's decision rule; null without an interval. */
+  reading: "equivalent" | "a_higher" | "b_higher" | "unclear" | null;
+};
+
+export type StudyDetail = {
+  id: string;
+  name: string;
+  question: string | null;
+  created_at: string;
+  baseline_judge_model: string | null;
+  runs: StudyRunInfo[];
+  results: {
+    outputs: number;
+    raters: StudyRaterSummary[];
+    agreement: StudyPairAgreement[];
+    kappa_differences: StudyKappaDifference[];
+    verdicts: StudyTestSetVerdict[];
+  };
+  human_scores_edited: number;
 };

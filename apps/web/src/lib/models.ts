@@ -10,3 +10,8 @@ export const AGENT_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 // The judge must emit JSON inside a 320-token budget. Both pass at the low
 // reasoning effort llm.py sends for these models.
 export const JUDGE_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+
+/** "openai/gpt-oss-120b" -> "gpt-oss-120b": the provider prefix adds nothing on screen. */
+export function modelName(id: string): string {
+  return id.slice(id.lastIndexOf("/") + 1);
+}

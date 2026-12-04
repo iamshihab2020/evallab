@@ -72,6 +72,7 @@ export function RetryCasesButton({ run }: { run: RunDetail }) {
  */
 export function RejudgeDialog({ run }: { run: RunDetail }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [judge, setJudge] = useState(
     () => JUDGE_MODELS.find((m) => m !== run.judge_model) ?? JUDGE_MODELS[0],
@@ -87,6 +88,9 @@ export function RejudgeDialog({ run }: { run: RunDetail }) {
     onSuccess: (created) => {
       setOpen(false);
       toast.success("Re-judge started");
+      // The new run belongs in the runs list, and a study counts its re-judges.
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
+      queryClient.invalidateQueries({ queryKey: ["studies"] });
       router.push(`/runs/${created.id}`);
     },
     onError: (e) => toast.error(e.message),

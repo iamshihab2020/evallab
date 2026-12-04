@@ -33,3 +33,34 @@ export function formatPct(rate: number): string {
 export function pctDelta(a: number, b: number): number {
   return (tenths(b) - tenths(a)) / 10;
 }
+
+/**
+ * A signed number with a true minus sign, so +3.4 and −3.4 line up in
+ * tabular figures: 3.4 -> "+3.4", -0.125 -> "−0.13" (digits=2), 0 -> "0.0".
+ */
+export function formatSigned(value: number, digits = 1): string {
+  const text = Math.abs(value).toFixed(digits);
+  if (Number(text) === 0) return text;
+  return `${value > 0 ? "+" : "−"}${text}`;
+}
+
+/** A p-value as people write it: "p < 0.001" or "p = 0.042". */
+export function formatP(p: number): string {
+  return p < 0.001 ? "p < 0.001" : `p = ${p.toFixed(3)}`;
+}
+
+const SHORT_DATE_TIME_FMT = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Day, month and time, short enough for a picker: "2 Dec, 14:05". */
+export function formatShortDateTime(iso: string): string {
+  try {
+    return SHORT_DATE_TIME_FMT.format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}

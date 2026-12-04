@@ -26,8 +26,8 @@ from src.services import llm as llm_mod
 _REQUEST = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
 
 
-def _response(status: int) -> httpx.Response:
-    return httpx.Response(status_code=status, request=_REQUEST)
+def _response(status: int, headers: dict[str, str] | None = None) -> httpx.Response:
+    return httpx.Response(status_code=status, request=_REQUEST, headers=headers)
 
 
 def _rate_limit() -> Exception:
@@ -178,3 +178,32 @@ async def test_rate_limiter_is_acquired_once_per_wire_call(
 
     assert client.chat.completions.calls == 3
     assert _isolated_limiter.acquires == 3
+
+
+def _rate_limit_after(seconds: str) -> Exception:
+    response = _response(429, {"retry-after": seconds})
+    return RateLimitError("429 tokens per minute", response=response, body=None)
+
+
+@pytest.mark.asyncio
+async def test_waits_as_long_as_retry_after_asks() -> None:
+    """A tokens-per-minute 429 says when the window frees up; the ladder alone is too short."""
+    client = _fake_client([_rate_limit_after("6.5")])
+    sleeps: list[float] = []
+
+    await _call(client, sleeps)
+
+    assert len(sleeps) == 1
+    assert 6.5 <= sleeps[0] < 7.0
+
+
+@pytest.mark.asyncio
+async def test_retry_after_is_capped_and_ignored_when_malformed() -> None:
+    client = _fake_client([_rate_limit_after("600"), _rate_limit_after("soon")])
+    sleeps: list[float] = []
+
+    await _call(client, sleeps)
+
+    assert llm_mod.MAX_RETRY_AFTER_S <= sleeps[0] < llm_mod.MAX_RETRY_AFTER_S + 0.5
+    # Unparseable hint: fall back to the plain ladder (2s base on the second retry).
+    assert 2.0 <= sleeps[1] < 2.5

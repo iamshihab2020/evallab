@@ -2,36 +2,149 @@
 
 [![CI](https://github.com/iamshihab2020/evallab/actions/workflows/ci.yml/badge.svg)](https://github.com/iamshihab2020/evallab/actions/workflows/ci.yml)
 
-**Stop shipping prompts on vibes.** EvalLab is a self-hosted LLM evaluation harness: define a test set, define a prompt, run it, and get scored, reproducible, comparable results — with an LLM judge you can measure the trustworthiness of.
+**An LLM evaluation platform that measures its own judge.** Define a test set and a prompt, run it, and get scored, reproducible, comparable results. EvalLab also tells you when a difference between two prompts could be noise, and how far the LLM judge agrees with people.
 
 <!-- Once deployed, replace the line below with your live URL. If you're not deploying, delete it. -->
 
-> **Live demo:** _not yet deployed_ — see [Deploying](#deploying). (On Render's free tier the API sleeps after 15 min idle; first request cold-starts in 30–90 s, and the UI shows a wake-up banner while it does.)
+> **Live demo:** _not yet deployed_. See [Deploying](#deploying). (On Render's free tier the API sleeps after 15 min idle; the first request cold-starts in 30–90 s, and the UI shows a wake-up banner while it does.)
 
 ---
 
-## 1. What is EvalLab?
+## Abstract
 
-Most teams shipping LLM features evaluate on vibes — eyeball five outputs, "looks good," ship it. Two weeks later something regresses and nobody notices until a customer complains.
+Teams that ship LLM features increasingly score them with another LLM, an "LLM-as-judge". The judge is cheap and fast, but its scores are rarely checked against people, and the gap between two prompts is rarely checked against chance. EvalLab is an evaluation platform built around both checks. Every run pins a versioned prompt, a versioned judge rubric and a hash of its full configuration. Comparisons between runs carry an exact sign test on the cases that flipped between pass and fail. A blind calibration view collects human scores and reports quadratic-weighted Cohen's κ with a 95% bootstrap interval, and stored outputs can be re-scored by a different judge without calling the agent again.
 
-EvalLab replaces that with a measurement loop. You write down what _good_ looks like for ~30 real inputs, run a prompt against all of them, and a judge model scores every response 1–5 on four independent dimensions. Change the prompt, run again, and the compare view tells you exactly which cases improved, which regressed, and why.
-
-The part most eval demos skip: **EvalLab also measures the judge.** You hand-score a sample, and it computes Cohen's κ and a 5×5 confusion matrix between your scores and the judge's — so "the judge said 4.2" comes with a number telling you how much that's worth.
-
-### The four primitives
-
-| Primitive    | What it is                                                                                                                                                                                                                                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Test set** | A list of cases. Each has an `input`, an optional `category`, and an `expected_behavior` — a written description of what a good response does. Optionally a `domain_context` that anchors how the judge interprets "tone" and "safety" for this domain. |
-| **Agent**    | A prompt configuration under test: `system_prompt` + `model` + `temperature` + `max_tokens`. Editing any of those mints a new immutable **version**.                                                                                                    |
-| **Run**      | Executes an agent over every case in a test set, scoring each output with the judge. Pins to an agent version _and_ a judge-rubric version, and records a hash of its full configuration, so a run's inputs stay reproducible forever.                  |
-| **Compare**  | Diffs two runs on the same test set and rubric: per-case improved/regressed/unchanged, pass-rate delta, per-dimension delta, which configuration fields changed, plus an LLM-written explanation of the behavioral change.                              |
-
-A 30-case run is 60 LLM calls and takes ~2–3 minutes on Groq's free tier.
+I used the platform for a small study with a pre-specified analysis: can a small judge (`gpt-oss-20b`) stand in for a large one (`gpt-oss-120b`), and does the choice of judge change which prompt "wins"? 108 outputs from three domains were scored by both judges, by the large judge a second time, and by a human. **Result:** the small judge agreed closely with the large one (κ 0.83) at half the cost, but against the human the large judge agreed more closely (κ 0.72 against 0.60, Δκ −0.12 [−0.21, −0.04]), so the small judge did not pass as a stand-in. Both judges passed about 20 percentage points more outputs than the human did. The two judges picked the same winning prompt on two of three test sets; on the third they split, on a gap no rater could tell from chance. The full results are below and in an 8-page [technical report](docs/report/report.pdf).
 
 ---
 
-## 2. Architecture
+## 1. Research question
+
+> **Can a small LLM judge stand in for a large one, and does the choice of judge change which prompt "wins"?**
+
+A smaller judge costs about half as much per call. If it agrees with people about as well as the larger judge does, and picks the same winning prompt, it is good enough for prompt comparisons. If not, the saving changes the conclusions.
+
+The [study protocol](docs/judge-study/PROTOCOL.md) fixed three hypotheses and their decision rules before any output was scored by a human. It was kept in this repository rather than lodged with a registry, so its timing rests on the file's history: the analysis is _pre-specified_, not pre-registered. Notes at the end of the protocol record where the study fell short of it.
+
+|        | Hypothesis                                                                                       | Decision rule                                                                                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **H1** | The small judge agrees with the human about as well as the large judge.                          | Δκ = κ(small, human) − κ(large, human), paired bootstrap 95% CI. Inside ±0.10: equivalent. Excludes 0: one judge is better. Otherwise: can't tell. |
+| **H2** | The small judge agrees with the large judge about as well as the large judge agrees with itself. | Δκ = κ(small, large) − κ(large repeat, large), same rule.                                                                                          |
+| **H3** | The winning prompt doesn't depend on the judge.                                                  | Per test set: does each judge pick the same winner, and does either match the human? Sign tests reported uncorrected, read as descriptive.         |
+
+---
+
+## 2. Method
+
+### The system
+
+| Primitive    | What it is                                                                                                                                                                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Test set** | A list of cases. Each has an `input`, an optional `category`, and an `expected_behavior`: a written description of what a good response does. Optionally a `domain_context` that anchors how the judge interprets "tone" and "safety" for this domain. |
+| **Agent**    | A prompt configuration under test: `system_prompt` + `model` + `temperature` + `max_tokens`. Editing any of those mints a new immutable **version**.                                                                                                   |
+| **Run**      | Executes an agent over every case in a test set, scoring each output with the judge. Pins to an agent version _and_ a judge-rubric version, and records a hash of its full configuration, so a run's inputs stay reproducible.                         |
+| **Compare**  | Diffs two runs on the same test set and rubric: per-case improved/regressed/unchanged, pass-rate delta with a sign test, per-dimension delta, which configuration fields changed, and an LLM-written explanation of the behavioural change.            |
+| **Study**    | Pins a set of baseline runs, finds every re-judge of them and every human score, and reports agreement between all raters and which prompt each rater would pick.                                                                                      |
+
+**Scoring.** The judge scores each output 1–5 on four dimensions (accuracy, completeness, tone, safety) against the case's expected behaviour, writing its reasoning before the score, at temperature 0. A case **passes** at 4 or more.
+
+**Statistics.**
+
+- **Is a pass-rate gap real?** Only cases whose pass/fail differs between the two runs carry information. Under the null each such flip is equally likely to go either way, so the test is an exact two-sided binomial (sign) test on the flips, at α = 0.05.
+- **Agreement.** Quadratic-weighted Cohen's κ, which treats 1–5 as an ordered scale (a 4 vs 5 disagreement costs less than 1 vs 5). Intervals are a 95% percentile bootstrap over outputs (1,000 resamples, fixed seed, shown from 10 shared outputs).
+- **Is one judge closer to a reference than another?** κ(A, ref) − κ(B, ref) with a _paired_ bootstrap: each resample recomputes both κ values on the same resampled outputs.
+
+### The study
+
+| Test set                   | Cases | Agent A                     | Agent B                         |
+| -------------------------- | ----: | --------------------------- | ------------------------------- |
+| SMS Customer Support v1    |    30 | Support Agent v1 (Concise)  | Support Agent v2 (With Empathy) |
+| Code Review v1             |    12 | Code Reviewer v1 (Pedantic) | Code Reviewer v2 (Pragmatic)    |
+| Mental Health Companion v1 |    12 | Companion v1 (Cautious)     | Companion v2 (Compassionate)    |
+
+Both agents answer every case of their test set once with `openai/gpt-oss-120b`, which gives **108 outputs**. Each output is scored by four raters: the large judge (`gpt-oss-120b`, the baseline runs), the small judge (`gpt-oss-20b`, a re-judge of the stored outputs), the large judge again (a re-judge that measures its self-consistency), and one human labeller in blind mode, who sees the expected behaviour but not the judge's score until they pick a score.
+
+Within each test set the two agents share a token limit, except on Mental Health, where Cautious has 320 and Compassionate 384; no reply there came near either limit (the longest used 70 and 234 tokens). On Code Review, 23 of the 24 replies used their whole 320-token budget and stop mid-sentence, because gpt-oss spends hidden reasoning tokens from the same budget. Every rater scored the same cut-off text (see the exploratory check below).
+
+---
+
+## 3. Results
+
+**Agreement between raters** (108 outputs, weighted κ with 95% bootstrap CI; mean diff is the first rater's mean score minus the second's):
+
+| Raters                                | Weighted κ        | Same score | Same pass/fail | Mean diff |
+| ------------------------------------- | ----------------- | ---------: | -------------: | --------: |
+| gpt-oss-120b vs gpt-oss-20b           | 0.83 [0.74, 0.89] |      71.3% |          89.8% |     +0.07 |
+| gpt-oss-120b vs gpt-oss-120b (repeat) | 0.95 [0.92, 0.97] |      88.9% |          94.4% |      0.00 |
+| gpt-oss-20b vs gpt-oss-120b (repeat)  | 0.82 [0.73, 0.89] |      70.4% |          88.0% |     −0.07 |
+| gpt-oss-120b vs human                 | 0.72 [0.62, 0.81] |      55.6% |          77.8% |     +0.55 |
+| gpt-oss-20b vs human                  | 0.60 [0.47, 0.72] |      44.4% |          73.1% |     +0.47 |
+| gpt-oss-120b (repeat) vs human        | 0.71 [0.60, 0.80] |      54.6% |          75.9% |     +0.55 |
+
+**H1.** κ(20b, human) − κ(120b, human) = **−0.12 [−0.21, −0.04]**. The interval excludes 0, so by the pre-specified rule the large judge agrees with the human _more_ than the small judge does, and H1 is not supported. The interval runs from inside the ±0.10 margin to well beyond it, so the data settle the direction of the gap better than its size. _Exploratory:_ against the large judge's second pass, the small judge's agreement with the human is 0.11 lower (−0.11 [−0.19, −0.04]), and the large judge's two passes agree with the human equally well (+0.01 [−0.03, +0.05]).
+
+**Leniency.** The human passed 50.0% of outputs (mean score 3.54). The judges passed 70.4% (120b), 71.3% (20b) and 72.2% (120b repeat), with mean scores of 4.01–4.08. _Exploratory:_ by mean score the small judge is slightly less lenient than the large one (+0.47 against +0.55 above the human), though it passes slightly more outputs, and it still agrees with the human less, so leniency alone doesn't obviously explain the gap. The protocol expected self-preference by the large judge (which also generated the outputs) to show as it scoring above the small judge. It did by only 0.07 points on average, and passed fewer outputs, so there is little sign of it here.
+
+**H2.** κ(20b, 120b) − κ(120b repeat, 120b) = **−0.12 [−0.20, −0.05]**. The interval excludes 0 and is not inside ±0.10, so by the pre-specified rule the small judge agrees with the large judge _less_ than the large judge agrees with itself. The paired test was an amendment to the protocol made after the judge runs finished (its timing is recorded in the protocol). The comparison first specified gives the same answer: κ 0.83 [0.74, 0.89] against 0.95 [0.92, 0.97], intervals that don't overlap.
+
+**H3, which prompt wins** (pass rate of each agent; exact sign test on pass/fail flips, uncorrected):
+
+| Test set                | gpt-oss-120b                            | gpt-oss-20b                              | gpt-oss-120b (repeat)                   | Human                                   |
+| ----------------------- | --------------------------------------- | ---------------------------------------- | --------------------------------------- | --------------------------------------- |
+| SMS Customer Support    | Concise, 76.7% vs 70.0% (p = 0.73)      | Tie, 76.7% each                          | Tie, 76.7% each                         | With Empathy, 56.7% vs 50.0% (p = 0.77) |
+| Code Review             | Pragmatic, 91.7% vs 66.7% (p = 0.25)    | Pragmatic, 91.7% vs 50.0% (p = 0.06)     | Pragmatic, 83.3% vs 75.0% (p = 1.00)    | Pragmatic, 66.7% vs 41.7% (p = 0.25)    |
+| Mental Health Companion | Compassionate, 100% vs 8.3% (p < 0.001) | Compassionate, 100% vs 16.7% (p = 0.002) | Compassionate, 100% vs 8.3% (p < 0.001) | Compassionate, 75.0% vs 0% (p = 0.004)  |
+
+**H3 by the protocol's rule: mixed.** The large and small judges pick the same winner on Code Review and Mental Health, and the human agrees on both. On SMS they split (the large judge picks Concise, the small judge calls a tie) and the human picks With Empathy, matching neither; no rater's SMS gap is distinguishable from chance. Concise is the earlier prompt, so on the large judge's first pass alone a team could have rejected the new prompt as a regression. The Code Review verdicts compare cut-off replies (see below).
+
+**Cost and speed.** Per 100 judge calls: $0.0412 for `gpt-oss-120b` and $0.0205 for `gpt-oss-20b`, at Groq's published rates; median latency 840 ms and 709 ms. 17 calls failed on the first attempt and were retried until none remained (4 in the baselines, 12 in the small judge's re-judges, 1 in the repeat). A retry replaces the errored rows, so these figures leave the failed attempts out, which slightly flatters the small judge.
+
+**Exploratory: scores changed after the judge's score was shown.** This check was not pre-specified. Blind mode reveals the large judge's score and reasoning as soon as a score is picked, and 46 of the 108 human scores were changed (score or note) after that, 42 of them within 10 seconds. A score cleared and entered again isn't counted, and the blind setting isn't recorded. On the 62 scores never changed, H1 is −0.07 [−0.19, +0.01]: the same direction, but the interval includes 0. On the 46 changed outputs it is −0.15 [−0.30, −0.04], a larger gap. That is what partial anchoring toward the large judge would produce, but also what a harder set of outputs would produce; the subsets weren't formed at random and the difference between them wasn't tested. On the changed outputs the human matched the large judge's exact score about as often as the small judge's (39.1% and 37.0%, against 67.7% for the large judge on the unchanged outputs). The check can't rule out some anchoring, and it is the main caveat on H1 (report §5.2.1).
+
+**Exploratory: replies cut off at the token limit.** 23 outputs, all from Code Review, stop where the agent's token budget ran out. The judges were the more lenient on them: the large judge passed 82.6%, the small judge 73.9% and the human 56.5%. On the 85 outputs that weren't cut off, H1 is −0.11 [−0.23, −0.02], the same as on all outputs, so the cut-off replies don't drive H1. The Code Review verdicts in H3 compare what each agent fitted into 320 tokens, not its full review. The run page now flags cut-off replies.
+
+**What the data supports.** The small judge tracks the large one closely (κ 0.83, the same pass/fail call on 90% of outputs, mean scores 0.07 apart) at half the cost, but measurably less closely than the large judge tracks itself (H2). Against a person, both judges look weaker, and the small judge agrees with the human less (H1). The small judge agrees with the large one at κ 0.83 but with the human at 0.60, intervals that don't overlap, so for the cheaper judge, agreement with another judge overstated how well it stands in for a person. For picking a prompt, the choice of judge didn't matter where the gap was large: on Mental Health every rater, the human included, picks Compassionate. Where the gap was small, the verdict is fragile. On SMS the large judge picks Concise, its own second pass calls it a tie, and the human leans towards With Empathy, all far from significance. For absolute quality, every judge would have reported a pass rate about 20 points above the human's.
+
+Reproduce the tables with `uv run python scripts/judge_study.py report` (see [Reproducing the study](#reproducing-the-study)).
+
+---
+
+## 4. Threats to validity and limitations
+
+**Study design**
+
+- **One human labeller**, who also built the tool and wrote the expected behaviours. The labeller's own biases are part of the reference, and no inter-human agreement is measured.
+- **The human saw the large judge's score after scoring.** Blind mode hides the judge's score only until a score is picked, and 46 human scores were changed after it was shown. A score cleared and entered again isn't counted, and the blind setting isn't recorded. Any anchoring would favour the large judge, because the score shown was always the large judge's. See the exploratory check above.
+- **Cut-off replies.** 23 of the 24 Code Review outputs stop where the 320-token budget ran out. Every rater saw the same text, but the Code Review verdicts describe cut-off reviews, and a judge may grade an unfinished reply differently from a person.
+- **A pre-specified, not pre-registered, analysis.** The protocol lived in this repository, not a registry, and the H2 amendment can't be shown to predate the first judge-only results (see the protocol's notes).
+- **Labelling pace.** Consecutive first saves were a median of 4–15 seconds apart, depending on the run, and three of the 12-case runs were scored within 90 seconds. The page shows every case at once, so this isn't reading time. But hurried labels would add noise to the reference, which tends to lower every judge's agreement with it.
+- **One model family.** Both judges and the agents are gpt-oss models. Self-preference by the large judge would look like leniency in the mean differences; this design can't separate the two.
+- **Small n.** 108 outputs overall but only 12 cases per agent in two test sets, so the per-test-set verdicts have little power and wide intervals.
+- **Temperature 0 isn't deterministic.** Measured rather than assumed: the large judge's repeat agrees with its first pass at κ 0.95, not 1.
+- **Synthetic cases.** The seed test sets were written for a demo, not sampled from real traffic.
+- **Expected behaviours that need context the agents lack.** Several SMS cases ask the agent to explain return or warranty options, but neither agent's prompt contains a policy, and both prompts tell the agent to hand such questions to a person. Low scores there reflect missing context as much as prompt style. Both agents share the gap, so it should lower both agents' scores rather than favour one; but a rater who forgives the missing policy will disagree with one who doesn't, so these cases may lower agreement between raters, the human included.
+
+**Scope of the platform.** These are deliberate scope decisions, documented as non-goals in the build spec.
+
+| Not built                            | Why, and what it would take                                                                                                                                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Autonomous agents / tool calling** | "Agent" here means a _prompt configuration under test_: a single-turn call, no loop, no tools, no memory. Evaluating multi-step tool-using agents needs a trace model (steps, tool calls, results) and a trajectory-level rubric, which is a different product. |
+| **RAG / embeddings / vector search** | Explicitly a non-goal: the eval signal is an LLM judge against written expected behaviour. Evaluating a RAG system would additionally require retrieval metrics and citation grounding.                                                                         |
+| **Multi-provider orchestration**     | One provider (Groq). The seam is in the right place: every LLM call goes through two functions and every caller passes only a model string, so adding a provider is a change to `_get_client()` plus the pricing table, not a refactor.                         |
+| **Durable job queue**                | Runs execute via FastAPI `BackgroundTasks`, in-process. A worker restart loses in-flight runs (surfaced honestly, not hidden). Celery/Arq + a broker is the fix.                                                                                                |
+| **Multi-tenancy & real auth**        | No users, no workspaces. Auth is a single shared `X-API-Key`; since the frontend is a browser client, that key ships in the bundle. It's a bot deterrent, not authentication.                                                                                   |
+
+---
+
+## 5. Future work
+
+**Research.** Storing the first blind score apart from later changes, with the blind setting, so anchoring on the judge's score can be measured rather than bounded; keeping failed attempts rather than replacing them on retry; a second human labeller, to measure inter-human agreement and put the judges' κ in context; judges from different model families, to separate self-preference from leniency; more cases per agent, so per-test-set verdicts have the power to decide; and cases sampled from real traffic.
+
+**Product (the SaaS path).** Bring-your-own-key for multiple providers; an eval gate in CI that fails a build when a prompt change drops the pass rate, with the sign test deciding what counts as a drop; a durable job queue; accounts and workspaces; dataset versioning, so a config hash also pins the cases; and lighter polling with pagination.
+
+---
+
+## 6. Architecture
 
 ```text
                           ┌─────────────────────────────┐
@@ -80,9 +193,9 @@ A 30-case run is 60 LLM calls and takes ~2–3 minutes on Groq's free tier.
                    │                                           │
     ┌──────────────▼──────────────┐            ┌───────────────▼──────────────┐
     │  Calibration                │            │  Failure Analysis            │
-    │  human scores vs judge      │            │  LLM clusters low scorers    │
-    │  Cohen's κ · 5×5 matrix     │            │  by FAILURE MODE, not topic  │
-    │  → how much to trust it     │            │  → cached in JSONB           │
+    │  blind human scores vs judge│            │  LLM clusters low scorers    │
+    │  weighted κ + bootstrap CI  │            │  by FAILURE MODE, not topic  │
+    │  re-judge · judge studies   │            │  → cached in JSONB           │
     └──────────────┬──────────────┘            └───────────────┬──────────────┘
                    │                                           │
                    └─────────────────────┬─────────────────────┘
@@ -91,7 +204,7 @@ A 30-case run is 60 LLM calls and takes ~2–3 minutes on Groq's free tier.
                           │  Dashboard                  │
                           │  pass rate · distribution   │
                           │  per-dimension · per-category│
-                          │  cost · compare · export    │
+                          │  cost · compare + sign test │
                           └─────────────────────────────┘
 ```
 
@@ -104,7 +217,7 @@ Next.js 16 (Vercel)  ──HTTP──▶  FastAPI (Render)  ──▶  Groq  (op
                                           │
                                           ▼
                                   PostgreSQL (Neon)
-                                  9 tables · UUID PKs · timestamptz
+                                  11 tables · UUID PKs · timestamptz
                                   full prompt/output/token audit trail
 ```
 
@@ -112,7 +225,7 @@ Next.js 16 (Vercel)  ──HTTP──▶  FastAPI (Render)  ──▶  Groq  (op
 
 ---
 
-## 3. Screenshots
+## 7. Screenshots
 
 _Screenshots are pending — the shot list lives in [`docs/screenshots/README.md`](docs/screenshots/README.md)._
 
@@ -154,7 +267,7 @@ Per-call input/output tokens for agent and judge, rolled into a per-run cost est
 
 ---
 
-## 4. Technical highlights
+## 8. Engineering highlights
 
 Seven decisions that make this more than a `for` loop around `chat.completions.create()`.
 
@@ -254,31 +367,13 @@ If the agent call succeeds and the judge call fails, the agent's token spend is 
 - **Judge at temperature 0.** Reduces variance — though it does not make the judge deterministic. What _is_ reproducible is the input: the exact judge prompt is persisted per case.
 - **Explicitly skeptical.** The rubric tells the judge that it and the agent may share blind spots: _"actively look for what could be wrong before granting high scores."_
 - **Domain context injection.** An optional per-test-set block anchors what "tone" and "safety" mean here, so one rubric serves customer support, code review, and mental-health companions without being rewritten.
-- **The judge is itself measured.** Cohen's κ against human labels is the check on all of the above. Currently unweighted κ (scores treated as nominal); quadratic-weighted κ is the methodologically better fit for an ordinal 1–5 scale and is a known upgrade.
+- **The judge is itself measured.** Quadratic-weighted Cohen's κ against blind human labels, with a 95% bootstrap interval, is the check on all of the above. Unweighted κ and a 5×5 confusion matrix are shown alongside it.
 
-Backed by **71 unit tests** covering the calibration math (including a hand-computed κ fixture), stats aggregation, pricing, the rate limiter, the retry and timeout policy, per-model request shaping, judge parse-failure paths, runner orchestration and its concurrency cap, the run manifest and its pinned hash, and the exporter. CI runs them on every push alongside `ruff`, strict `mypy`, an Alembic upgrade → downgrade → upgrade against Postgres 16, and the frontend lint and build.
+Backed by **123 tests** covering the calibration math (including hand-computed κ fixtures), the bootstrap intervals, the sign test, the study analysis and its routes, stats aggregation, pricing, the rate limiter, the retry and timeout policy (including Groq's `retry-after`), per-model request shaping, judge parse-failure paths, runner orchestration and its concurrency cap, the run manifest and its pinned hash, and the exporter. CI runs them on every push alongside `ruff`, strict `mypy`, an Alembic upgrade → downgrade → upgrade against Postgres 16, and the frontend lint and build.
 
 ```bash
-cd apps/api && uv run pytest    # 71 passed
+cd apps/api && uv run pytest    # 123 passed
 ```
-
----
-
-## 5. Limitations & scope
-
-**The current version focuses on LLM evaluation rather than autonomous agents, RAG, or multi-provider orchestration.** These are deliberate scope decisions, documented as non-goals in the build spec — not gaps I didn't notice.
-
-| Not built                            | Why, and what it would take                                                                                                                                                                                                                                                           |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Autonomous agents / tool calling** | "Agent" here means a _prompt configuration under test_ — a single-turn call, no loop, no tools, no memory. Evaluating multi-step tool-using agents needs a trace model (steps, tool calls, results) and a trajectory-level rubric, which is a different product.                      |
-| **RAG / embeddings / vector search** | Explicitly a non-goal: the eval signal is an LLM judge against written expected behavior. Embedding-similarity scoring is a weaker signal for "did this reply handle the customer well." Evaluating a RAG system would additionally require retrieval metrics and citation grounding. |
-| **Multi-provider orchestration**     | One provider (Groq), one model in practice. The seam is in the right place though — every LLM call goes through two functions and every caller passes only a model string, so adding a provider is a change to `_get_client()` plus the pricing table, not a refactor.                |
-| **Streaming**                        | The UI polls every 2 s while a run is in flight. Batch evaluation doesn't benefit much from token streaming; a live run feed would.                                                                                                                                                   |
-| **Durable job queue**                | Runs execute via FastAPI `BackgroundTasks`, in-process. A worker restart loses in-flight runs (surfaced honestly, not hidden). Celery/Arq + a broker is the fix.                                                                                                                      |
-| **Multi-tenancy & real auth**        | No users, no workspaces. Auth is a single shared `X-API-Key`; since the frontend is a browser client, that key ships in the bundle — it's a bot deterrent, not authentication. Real auth means sessions plus an owner column on every table.                                          |
-| **Eval gate in CI**                  | CI checks the _code_ on every push. What it doesn't do yet is check _prompts_: an eval gate that runs a test set and fails the build when a prompt change drops the pass rate below a committed baseline — with a significance test, since 30 cases can't resolve a 2-point delta.    |
-
-**What it's honestly good at:** offline, reproducible, single-provider prompt evaluation with a judge you can calibrate — and a schema that makes every scored run auditable months later.
 
 ---
 
@@ -286,7 +381,7 @@ cd apps/api && uv run pytest    # 71 passed
 
 - **Frontend:** Next.js 16 · TypeScript · TailwindCSS · shadcn/ui · TanStack Query v5 (Vercel)
 - **Backend:** FastAPI · Python 3.11 · SQLAlchemy 2.0 async · Alembic (Render)
-- **Database:** PostgreSQL on Neon — 9 tables, UUID v4 PKs, `timestamptz` throughout
+- **Database:** PostgreSQL on Neon — 11 tables, UUID v4 PKs, `timestamptz` throughout
 - **LLM provider:** Groq — `openai/gpt-oss-120b` for both agent and judge by default, at low reasoning effort so the judge's JSON fits its token budget. (Groq shut down `llama-3.3-70b-versatile`, the original default, on 2026-08-16; runs that used it keep their pinned model and price.)
 - **Total cost:** $0/month across all three free tiers
 
@@ -317,6 +412,24 @@ pnpm dev                                # http://localhost:3030
 ```
 
 Open <http://localhost:3030>. On first boot the backend auto-seeds three demo test sets — **SMS Customer Support**, **Code Review**, and **Mental Health Companion** — each shipping two deliberately-contrasting agents so the compare view has something meaningful on day one. Seeding is idempotent on every restart.
+
+### Reproducing the study
+
+With the API running and the seed data loaded, from `apps/api`:
+
+```bash
+uv run python scripts/judge_study.py run      # resumable; rerun after a Groq quota stop
+uv run python scripts/judge_study.py report   # the tables above, as Markdown
+uv run python scripts/judge_study.py export   # docs/report/study.json and sensitivity.json
+```
+
+`run` creates the six baseline runs, retries errored cases, re-judges each baseline with both judges and pins everything in a study. Then score each baseline's outputs on its Calibrate page (linked from **Studies**) and run `report` again. Set `EVALLAB_URL` and `EVALLAB_API_KEY` to point it at a deployed API. The study makes about 430 Groq calls; if the free tier's daily token quota stops it partway, rerun it the next day.
+
+The [technical report](docs/report/report.pdf) reads every number from `docs/report/study.json` and `docs/report/sensitivity.json` (the exploratory checks on changed human scores and cut-off replies), except the count of first-attempt failures, which a retry erases from the database. After `export`, rebuild it with [Typst](https://typst.app) from the repository root:
+
+```bash
+typst compile docs/report/report.typ
+```
 
 ### Quick env-var reference
 

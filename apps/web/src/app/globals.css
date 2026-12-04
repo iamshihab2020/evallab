@@ -24,6 +24,8 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-better: var(--better);
+  --color-worse: var(--worse);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -59,6 +61,10 @@
   --accent: oklch(0.7 0.13 245);
   --accent-foreground: oklch(0.96 0 0);
   --destructive: oklch(0.62 0.22 25);
+  /* Semantic direction of a change: the accent means better, red means worse.
+     Every delta, bar and row tint reads these, never a raw colour. */
+  --better: var(--accent);
+  --worse: var(--destructive);
   --border: oklch(1 0 0 / 0.08);
   --input: oklch(1 0 0 / 0.1);
   --ring: oklch(0.7 0.13 245);
@@ -95,6 +101,8 @@
   --accent: oklch(0.55 0.16 245);
   --accent-foreground: oklch(0.99 0 0);
   --destructive: oklch(0.55 0.22 25);
+  --better: var(--accent);
+  --worse: var(--destructive);
   --border: oklch(0 0 0 / 0.08);
   --input: oklch(0 0 0 / 0.1);
   --ring: oklch(0.55 0.16 245);
@@ -230,5 +238,21 @@
   }
   .pulse-amber {
     animation: lab-pulse 1.6s ease-in-out infinite;
+  }
+}
+
+/* Respect the OS "reduce motion" setting: no entrance animations, pulses or
+   smooth transforms. Colour transitions stay, they don't move anything. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  .fade-up,
+  .pulse-amber {
+    animation: none !important;
   }
 }

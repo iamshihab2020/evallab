@@ -85,6 +85,8 @@ async def get_run_calibration(
         select(CaseResult, HumanScore)
         .join(HumanScore, HumanScore.case_result_id == CaseResult.id, isouter=True)
         .where(CaseResult.run_id == run_id)
+        # Fixed order: the bootstrap interval is seeded, so this keeps it stable.
+        .order_by(CaseResult.id)
     )
     rows = (await db.execute(stmt)).all()
     if not rows:

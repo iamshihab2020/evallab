@@ -1,0 +1,334 @@
+{
+  "exploratory": true,
+  "large": "openai/gpt-oss-120b",
+  "small": "openai/gpt-oss-20b",
+  "all": {
+    "n": 108,
+    "large_human": {
+      "rater_a": "openai/gpt-oss-120b",
+      "rater_b": "human",
+      "n": 108,
+      "weighted_kappa": 0.7208695652173913,
+      "ci_low": 0.6163051608077786,
+      "ci_high": 0.8072448439978848,
+      "exact_agreement": 0.5555555555555556,
+      "pass_agreement": 0.7777777777777778,
+      "mean_difference": 0.5462962962962963
+    },
+    "small_human": {
+      "rater_a": "openai/gpt-oss-20b",
+      "rater_b": "human",
+      "n": 108,
+      "weighted_kappa": 0.6004508036064289,
+      "ci_low": 0.4660596026490067,
+      "ci_high": 0.7203097206236266,
+      "exact_agreement": 0.4444444444444444,
+      "pass_agreement": 0.7314814814814815,
+      "mean_difference": 0.4722222222222222
+    },
+    "h1": {
+      "reference": "human",
+      "n": 108,
+      "difference": -0.12041876161096243,
+      "ci_low": -0.21181580652208776,
+      "ci_high": -0.04218202646127178,
+      "reading": "b_higher"
+    },
+    "pass_rates": {
+      "openai/gpt-oss-120b": 0.7037037037037037,
+      "openai/gpt-oss-20b": 0.7129629629629629,
+      "human": 0.5
+    }
+  },
+  "unchanged": {
+    "n": 62,
+    "large_human": {
+      "rater_a": "openai/gpt-oss-120b",
+      "rater_b": "human",
+      "n": 62,
+      "weighted_kappa": 0.7876357560568087,
+      "ci_low": 0.666231647634584,
+      "ci_high": 0.8737013648400896,
+      "exact_agreement": 0.6774193548387096,
+      "pass_agreement": 0.8225806451612904,
+      "mean_difference": 0.4032258064516129
+    },
+    "small_human": {
+      "rater_a": "openai/gpt-oss-20b",
+      "rater_b": "human",
+      "n": 62,
+      "weighted_kappa": 0.7140700989434848,
+      "ci_low": 0.5437229437229437,
+      "ci_high": 0.8222626206125018,
+      "exact_agreement": 0.5,
+      "pass_agreement": 0.7903225806451613,
+      "mean_difference": 0.20967741935483872
+    },
+    "h1": {
+      "reference": "human",
+      "n": 62,
+      "difference": -0.07356565711332386,
+      "ci_low": -0.18615611448988867,
+      "ci_high": 0.007309586121057476,
+      "reading": "unclear"
+    },
+    "pass_rates": {
+      "openai/gpt-oss-120b": 0.7741935483870968,
+      "openai/gpt-oss-20b": 0.7419354838709677,
+      "human": 0.5967741935483871
+    }
+  },
+  "changed": {
+    "n": 46,
+    "large_human": {
+      "rater_a": "openai/gpt-oss-120b",
+      "rater_b": "human",
+      "n": 46,
+      "weighted_kappa": 0.6098689282960679,
+      "ci_low": 0.4016595649248711,
+      "ci_high": 0.7714208971259737,
+      "exact_agreement": 0.391304347826087,
+      "pass_agreement": 0.717391304347826,
+      "mean_difference": 0.7391304347826086
+    },
+    "small_human": {
+      "rater_a": "openai/gpt-oss-20b",
+      "rater_b": "human",
+      "n": 46,
+      "weighted_kappa": 0.45655919271474277,
+      "ci_low": 0.23862068965517236,
+      "ci_high": 0.6565656565656566,
+      "exact_agreement": 0.3695652173913043,
+      "pass_agreement": 0.6521739130434783,
+      "mean_difference": 0.8260869565217391
+    },
+    "h1": {
+      "reference": "human",
+      "n": 46,
+      "difference": -0.1533097355813251,
+      "ci_low": -0.2988530965805948,
+      "ci_high": -0.036645281318611334,
+      "reading": "b_higher"
+    },
+    "pass_rates": {
+      "openai/gpt-oss-120b": 0.6086956521739131,
+      "openai/gpt-oss-20b": 0.6739130434782609,
+      "human": 0.3695652173913043
+    }
+  },
+  "changed_with_note": 1,
+  "changed_within_one_second": 3,
+  "overlapping_saves": 1,
+  "seconds_to_last_save": [
+    -0.34221,
+    0.864678,
+    0.965254,
+    1.025957,
+    1.03105,
+    1.04788,
+    1.201043,
+    1.226101,
+    1.300224,
+    1.312164,
+    1.39719,
+    1.523164,
+    1.585264,
+    1.614258,
+    1.65295,
+    1.670123,
+    1.732203,
+    1.737331,
+    1.829524,
+    1.855215,
+    1.93823,
+    1.959267,
+    1.967491,
+    2.086578,
+    2.325331,
+    2.418185,
+    2.811887,
+    2.814682,
+    2.95584,
+    3.197191,
+    3.246589,
+    3.442504,
+    3.758436,
+    4.495884,
+    4.915928,
+    4.983884,
+    4.992516,
+    5.132492,
+    5.684662,
+    7.144202,
+    7.985393,
+    8.62506,
+    13.731833,
+    35.719917,
+    1225.633071,
+    1240.521153
+  ],
+  "cut_off": {
+    "n": 23,
+    "large_human": {
+      "rater_a": "openai/gpt-oss-120b",
+      "rater_b": "human",
+      "n": 23,
+      "weighted_kappa": 0.6968481375358166,
+      "ci_low": 0.4355828220858896,
+      "ci_high": 0.8632115548003398,
+      "exact_agreement": 0.4782608695652174,
+      "pass_agreement": 0.7391304347826086,
+      "mean_difference": 0.6521739130434783
+    },
+    "small_human": {
+      "rater_a": "openai/gpt-oss-20b",
+      "rater_b": "human",
+      "n": 23,
+      "weighted_kappa": 0.54,
+      "ci_low": 0.25436408977556113,
+      "ci_high": 0.7584300718629077,
+      "exact_agreement": 0.43478260869565216,
+      "pass_agreement": 0.7391304347826086,
+      "mean_difference": 0.6086956521739131
+    },
+    "h1": {
+      "reference": "human",
+      "n": 23,
+      "difference": -0.1568481375358166,
+      "ci_low": -0.3576882774738779,
+      "ci_high": -0.009323050375873554,
+      "reading": "b_higher"
+    },
+    "pass_rates": {
+      "openai/gpt-oss-120b": 0.8260869565217391,
+      "openai/gpt-oss-20b": 0.7391304347826086,
+      "human": 0.5652173913043478
+    }
+  },
+  "not_cut_off": {
+    "n": 85,
+    "large_human": {
+      "rater_a": "openai/gpt-oss-120b",
+      "rater_b": "human",
+      "n": 85,
+      "weighted_kappa": 0.7246007868548947,
+      "ci_low": 0.6001045478306326,
+      "ci_high": 0.8206551915602442,
+      "exact_agreement": 0.5764705882352941,
+      "pass_agreement": 0.788235294117647,
+      "mean_difference": 0.5176470588235295
+    },
+    "small_human": {
+      "rater_a": "openai/gpt-oss-20b",
+      "rater_b": "human",
+      "n": 85,
+      "weighted_kappa": 0.6127025634930069,
+      "ci_low": 0.45128684277584297,
+      "ci_high": 0.754477180820335,
+      "exact_agreement": 0.4470588235294118,
+      "pass_agreement": 0.7294117647058823,
+      "mean_difference": 0.43529411764705883
+    },
+    "h1": {
+      "reference": "human",
+      "n": 85,
+      "difference": -0.11189822336188782,
+      "ci_low": -0.22896268694938104,
+      "ci_high": -0.022077528860339424,
+      "reading": "b_higher"
+    },
+    "pass_rates": {
+      "openai/gpt-oss-120b": 0.6705882352941176,
+      "openai/gpt-oss-20b": 0.7058823529411765,
+      "human": 0.4823529411764706
+    }
+  },
+  "cut_off_by_run": [
+    {
+      "run_id": "154127be-6693-4e47-a233-f4dc1f90eaf4",
+      "agent_name": "Support Agent v1 — Concise",
+      "max_tokens": 256,
+      "longest_output_tokens": 153,
+      "outputs": 30,
+      "cut_off": 0
+    },
+    {
+      "run_id": "e3aac8bc-f5d0-459d-8397-6f91cffaf19d",
+      "agent_name": "Support Agent v2 — With Empathy",
+      "max_tokens": 256,
+      "longest_output_tokens": 156,
+      "outputs": 30,
+      "cut_off": 0
+    },
+    {
+      "run_id": "3cade396-ff9e-48c7-8ea3-41b34515a105",
+      "agent_name": "Code Reviewer v1 — Pedantic",
+      "max_tokens": 320,
+      "longest_output_tokens": 320,
+      "outputs": 12,
+      "cut_off": 12
+    },
+    {
+      "run_id": "501fbe94-9e2d-48ca-aa90-d65889e4f7b4",
+      "agent_name": "Code Reviewer v2 — Pragmatic",
+      "max_tokens": 320,
+      "longest_output_tokens": 320,
+      "outputs": 12,
+      "cut_off": 11
+    },
+    {
+      "run_id": "866cd17d-96f0-465a-8c74-67f9c70a6bf7",
+      "agent_name": "Companion v1 — Cautious",
+      "max_tokens": 320,
+      "longest_output_tokens": 70,
+      "outputs": 12,
+      "cut_off": 0
+    },
+    {
+      "run_id": "0efaa80a-7a82-4ec3-acec-f2666f2f755d",
+      "agent_name": "Companion v2 — Compassionate",
+      "max_tokens": 384,
+      "longest_output_tokens": 234,
+      "outputs": 12,
+      "cut_off": 0
+    }
+  ],
+  "pace": [
+    {
+      "run_id": "154127be-6693-4e47-a233-f4dc1f90eaf4",
+      "scored": 30,
+      "minutes": 33.037893350000004,
+      "median_seconds_between": 15.182754
+    },
+    {
+      "run_id": "e3aac8bc-f5d0-459d-8397-6f91cffaf19d",
+      "scored": 30,
+      "minutes": 8.640857416666668,
+      "median_seconds_between": 7.647546
+    },
+    {
+      "run_id": "3cade396-ff9e-48c7-8ea3-41b34515a105",
+      "scored": 12,
+      "minutes": 0.86237275,
+      "median_seconds_between": 4.2683
+    },
+    {
+      "run_id": "501fbe94-9e2d-48ca-aa90-d65889e4f7b4",
+      "scored": 12,
+      "minutes": 6.4757819,
+      "median_seconds_between": 3.988011
+    },
+    {
+      "run_id": "866cd17d-96f0-465a-8c74-67f9c70a6bf7",
+      "scored": 12,
+      "minutes": 1.3944645166666667,
+      "median_seconds_between": 6.339719
+    },
+    {
+      "run_id": "0efaa80a-7a82-4ec3-acec-f2666f2f755d",
+      "scored": 12,
+      "minutes": 0.8469210333333332,
+      "median_seconds_between": 3.656172
+    }
+  ]
+}

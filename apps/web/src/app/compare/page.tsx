@@ -1,14 +1,29 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowRight, Loader2, Sparkles } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Loader2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  DIRECTION_TEXT,
+  DIRECTION_TINT,
+  Delta,
+  direction,
+} from "@/components/delta";
+import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
+import { PassRate } from "@/components/pass-rate";
+import {
+  RunPicker,
+  groupByRelation,
+  groupByTestSet,
+  isPickable,
+} from "@/components/run-picker";
 import { Badge } from "@/components/ui/badge";
+import { Verdict } from "@/components/verdict";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,13 +33,6 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Table,
   TableBody,
   TableCell,
@@ -33,7 +41,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { formatPct, pctDelta } from "@/lib/format";
+import { formatP, formatPct, pctDelta } from "@/lib/format";
+import { modelName } from "@/lib/models";
 import type {
   CaseResult,
   CompareInsight,
@@ -88,9 +97,19 @@ function ComparePicker() {
   }
 
   const a = completed.find((r) => r.id === aId);
-  const bOptions = a
-    ? completed.filter((r) => r.test_set_id === a.test_set_id && r.id !== a.id)
-    : [];
+  const b = a
+    ? completed.find(
+        (r) => r.id === bId && r.id !== a.id && r.test_set_id === a.test_set_id,
+      )
+    : undefined;
+  // The lists leave out scratch and unscored runs. Lookups still use every
+  // completed run, so a link to one of those still opens the comparison.
+  const pickable = useMemo(() => completed.filter(isPickable), [completed]);
+  const aGroups = useMemo(() => groupByTestSet(pickable), [pickable]);
+  const bGroups = useMemo(
+    () => (a ? groupByRelation(pickable, a) : []),
+    [pickable, a],
+  );
 
   const compareQuery = useQuery({
     queryKey: ["compare", aId, bId],
@@ -105,59 +124,80 @@ function ComparePicker() {
     <div>
       <div className="space-y-8">
         <div className="rounded-lg border border-border bg-card p-6 fade-up">
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-4 items-end">
-            <div className="space-y-2">
-              <Label>Run A (baseline)</Label>
-              <Select
-                value={aId}
-                onValueChange={(v) => choose(v, undefined)}
-                disabled={completed.length === 0}
+          {/* Top-aligned: a chosen run's name can wrap, so the two triggers
+              aren't always the same height, and the labels should line up. */}
+          <div className="grid grid-cols-1 items-start gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+            <div className="min-w-0 space-y-2">
+              <Label htmlFor="run-a">Run A</Label>
+              <RunPicker
+                id="run-a"
+                groups={aGroups}
+                runs={completed}
+                value={a}
+                onValueChange={(v) => {
+                  const next = completed.find((r) => r.id === v);
+                  // Keep B when it still fits the new A (same test set).
+                  const keepB =
+                    b &&
+                    next &&
+                    b.test_set_id === next.test_set_id &&
+                    b.id !== v;
+                  choose(v, keepB ? b.id : undefined);
+                }}
+                placeholder={
+                  runsQuery.isLoading
+                    ? "Loading runs…"
+                    : pickable.length === 0
+                      ? "No completed runs yet"
+                      : "Pick a run"
+                }
+                disabled={pickable.length === 0}
+              />
+            </div>
+            {/* Pushed down by the label's height, centred on a one-line trigger. */}
+            <div className="flex justify-center sm:mt-5.5 sm:h-13 sm:items-center">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Swap run A and run B"
+                title="Swap run A and run B"
+                disabled={!a || !b}
+                onClick={() => choose(b?.id, a?.id)}
+                className="text-muted-foreground"
               >
-                <SelectTrigger className="w-full">
-                  <SelectValue
-                    placeholder={
-                      completed.length === 0
-                        ? "No completed runs"
-                        : "Pick run A"
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {completed.map((r) => (
-                    <SelectItem key={r.id} value={r.id}>
-                      {r.test_set_name} · {r.agent_name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                <ArrowLeftRight aria-hidden className="rotate-90 sm:rotate-0" />
+              </Button>
             </div>
-            <div className="hidden sm:flex h-9 items-center justify-center text-muted-foreground font-mono text-xs">
-              vs
-            </div>
-            <div className="space-y-2">
-              <Label>Run B (variant)</Label>
-              <Select
-                value={bId}
+            <div className="min-w-0 space-y-2">
+              <Label htmlFor="run-b">Run B</Label>
+              <RunPicker
+                id="run-b"
+                groups={bGroups}
+                runs={completed}
+                value={b}
                 onValueChange={(v) => choose(aId, v)}
-                disabled={!aId}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue
-                    placeholder={aId ? "Pick run B" : "Pick run A first"}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {bOptions.map((r) => (
-                    <SelectItem key={r.id} value={r.id}>
-                      {r.test_set_name} · {r.agent_name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                placeholder={
+                  !a
+                    ? "Pick run A first"
+                    : bGroups.length === 0
+                      ? "No other completed run on this test set"
+                      : "Pick a run"
+                }
+                disabled={!a || bGroups.length === 0}
+              />
             </div>
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Both runs must be completed and use the same test set.
+          <p className="mt-4 text-sm text-muted-foreground">
+            {a ? (
+              <>
+                Both runs answer the same {a.total_cases} cases of{" "}
+                <span className="text-foreground">{a.test_set_name}</span>.
+                Every delta reads B minus A.
+              </>
+            ) : (
+              "Run B lists only runs on run A's test set, since runs are compared case by case."
+            )}
           </p>
         </div>
 
@@ -167,15 +207,37 @@ function ComparePicker() {
           </p>
         )}
 
-        {!compareQuery.data && !compareQuery.error && noRuns && (
-          <CompareEmptyState completedCount={completed.length} />
+        {/* The compare call takes ~10 s locally and longer on a cold host;
+            without this the static explainer just sits there. */}
+        {compareQuery.isLoading && (
+          <div
+            role="status"
+            className="flex items-center gap-3 rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground fade-up"
+          >
+            <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+            Comparing the two runs case by case. This takes about 10 seconds,
+            longer if the API is waking up.
+          </div>
         )}
 
-        {!compareQuery.data && !compareQuery.error && !noRuns && (
-          <CompareHowItWorks />
-        )}
+        {!compareQuery.data &&
+          !compareQuery.error &&
+          !compareQuery.isLoading &&
+          noRuns && <CompareEmptyState completedCount={completed.length} />}
 
-        {compareQuery.data && <CompareView data={compareQuery.data} />}
+        {!compareQuery.data &&
+          !compareQuery.error &&
+          !compareQuery.isLoading &&
+          !noRuns && <CompareHowItWorks />}
+
+        {/* Keyed by the pair, so nothing from one pair (the sort, an
+            explanation, an open case) can show under another pair's numbers. */}
+        {compareQuery.data && (
+          <CompareView
+            key={`${compareQuery.data.run_a.id}|${compareQuery.data.run_b.id}`}
+            data={compareQuery.data}
+          />
+        )}
       </div>
     </div>
   );
@@ -186,27 +248,21 @@ function ComparePicker() {
  * information, so the test (and the sentence) is about those flips.
  */
 function SignificanceLine({ test }: { test: PassFlipTest }) {
-  const p = test.p_value < 0.001 ? "p < 0.001" : `p = ${test.p_value.toFixed(3)}`;
+  const p = formatP(test.p_value);
   const flips = test.flipped_to_pass + test.flipped_to_fail;
-  const verdict =
-    test.verdict === "likely_real"
-      ? { label: "Likely real", variant: "outline" as const }
-      : test.verdict === "inconclusive"
-        ? { label: "Inconclusive", variant: "default" as const }
-        : { label: "No flips", variant: "default" as const };
   return (
     <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      <Badge variant={verdict.variant}>{verdict.label}</Badge>
+      <Verdict verdict={test.verdict} />
       {flips === 0 ? (
         <span>
-          No case changed between pass and fail across {test.paired_cases}{" "}
-          paired cases, so the pass rates cannot differ beyond noise.
+          No case changed between pass and fail across the {test.paired_cases}{" "}
+          cases both runs scored, so on those cases the runs do not differ.
         </span>
       ) : (
         <span>
           {test.flipped_to_pass} {test.flipped_to_pass === 1 ? "case" : "cases"}{" "}
-          went fail → pass and {test.flipped_to_fail} went pass → fail, of{" "}
-          {test.paired_cases} paired cases (exact sign test, {p}
+          went fail → pass and {test.flipped_to_fail} went pass → fail, of the{" "}
+          {test.paired_cases} cases both runs scored (exact sign test, {p}
           {test.verdict === "inconclusive"
             ? `; could be noise at α = ${test.alpha}`
             : ""}
@@ -248,13 +304,13 @@ function CompareHowItWorks() {
             label: "Improved",
             desc: "B's score is higher than A's on the same case.",
             tag: "Δ +",
-            tone: "text-foreground",
+            tone: DIRECTION_TEXT.better,
           },
           {
             label: "Regressed",
             desc: "B's score is lower than A's on the same case.",
             tag: "Δ −",
-            tone: "text-destructive",
+            tone: DIRECTION_TEXT.worse,
           },
           {
             label: "Unchanged",
@@ -283,16 +339,12 @@ function CompareView({ data }: { data: RunCompare }) {
   const [open, setOpen] = useState<{ a: CaseResult; b: CaseResult } | null>(
     null,
   );
+  // The dialog has no trigger element, so it can't restore focus by itself.
+  const returnFocus = useRef<HTMLElement | null>(null);
 
   const pa = data.run_a.stats?.pass_rate ?? 0;
   const pb = data.run_b.stats?.pass_rate ?? 0;
   const delta = pctDelta(pa, pb);
-  const deltaColor =
-    delta > 0
-      ? "text-foreground"
-      : delta < 0
-        ? "text-destructive"
-        : "text-muted-foreground";
 
   const aBy = new Map(data.run_a.case_results.map((c) => [c.test_case_id, c]));
   const bBy = new Map(data.run_b.case_results.map((c) => [c.test_case_id, c]));
@@ -321,15 +373,17 @@ function CompareView({ data }: { data: RunCompare }) {
         <p className="mt-3 text-3xl sm:text-4xl font-light tracking-tight tabular-nums">
           <span className="text-muted-foreground text-base mr-2">A</span>
           {formatPct(pa)}
-          <span className="mx-3 text-muted-foreground/40">·</span>
+          <span aria-hidden className="mx-3 text-muted-foreground/40">
+            ·
+          </span>
           <span className="text-muted-foreground text-base mr-2">B</span>
           {formatPct(pb)}
-          <span className="mx-3 text-muted-foreground/40">·</span>
-          <span className={deltaColor}>
-            Δ {delta > 0 ? "+" : ""}
-            {delta.toFixed(1)}
-            <span className="text-muted-foreground text-base ml-1.5">pts</span>
+          <span aria-hidden className="mx-3 text-muted-foreground/40">
+            ·
           </span>
+          <span className="text-muted-foreground text-base mr-2">Δ</span>
+          <Delta value={delta} className="font-sans font-light" />
+          <span className="text-muted-foreground text-base ml-1.5">pts</span>
         </p>
         {data.significance && <SignificanceLine test={data.significance} />}
       </div>
@@ -360,20 +414,26 @@ function CompareView({ data }: { data: RunCompare }) {
           <h2 className="text-lg font-semibold">Per-case diff</h2>
           <div className="flex gap-2 text-xs">
             <button
+              type="button"
+              aria-pressed={sort === "none"}
               onClick={() => setSort("none")}
-              className={`rounded px-2 py-1 ${sort === "none" ? "bg-muted" : ""}`}
+              className={`rounded px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${sort === "none" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
               Default
             </button>
             <button
+              type="button"
+              aria-pressed={sort === "improved"}
               onClick={() => setSort("improved")}
-              className={`rounded px-2 py-1 ${sort === "improved" ? "bg-muted" : ""}`}
+              className={`rounded px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${sort === "improved" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
               Most improved
             </button>
             <button
+              type="button"
+              aria-pressed={sort === "regressed"}
               onClick={() => setSort("regressed")}
-              className={`rounded px-2 py-1 ${sort === "regressed" ? "bg-muted" : ""}`}
+              className={`rounded px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${sort === "regressed" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
               Most regressed
             </button>
@@ -390,21 +450,29 @@ function CompareView({ data }: { data: RunCompare }) {
           </TableHeader>
           <TableBody>
             {rows.map((r) => {
-              const bg = r.errored
-                ? ""
-                : r.delta > 0
-                  ? "bg-secondary/40"
-                  : r.delta < 0
-                    ? "bg-destructive/[0.06]"
-                    : "";
+              const bg = r.errored ? "" : DIRECTION_TINT[direction(r.delta)];
               return (
                 <TableRow
                   key={r.id}
                   className={`cursor-pointer ${bg}`}
-                  onClick={() => setOpen({ a: r.a, b: r.b })}
+                  onClick={() => {
+                    // A mouse click on the row: nothing to send focus back to.
+                    returnFocus.current = null;
+                    setOpen({ a: r.a, b: r.b });
+                  }}
                 >
-                  <TableCell className="max-w-md truncate text-sm">
-                    {extractInput(r.a)}
+                  <TableCell className="max-w-md text-sm">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        returnFocus.current = e.currentTarget;
+                        setOpen({ a: r.a, b: r.b });
+                      }}
+                      className="w-full max-w-md truncate text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {extractInput(r.a)}
+                    </button>
                   </TableCell>
                   <TableCell className="text-right">
                     {r.a.error ? (
@@ -420,8 +488,8 @@ function CompareView({ data }: { data: RunCompare }) {
                       <Badge variant="secondary">{r.b.judge_score}</Badge>
                     )}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {r.errored ? "—" : r.delta > 0 ? `+${r.delta}` : r.delta}
+                  <TableCell className="text-right">
+                    <Delta value={r.errored ? null : r.delta} digits={0} />
                   </TableCell>
                 </TableRow>
               );
@@ -431,7 +499,13 @@ function CompareView({ data }: { data: RunCompare }) {
       </div>
 
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
-        <DialogContent className="sm:max-w-4xl max-h-[80vh] overflow-y-auto">
+        <DialogContent
+          className="sm:max-w-4xl max-h-[80vh] overflow-y-auto"
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            returnFocus.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Case comparison</DialogTitle>
           </DialogHeader>
@@ -458,13 +532,34 @@ function CompareView({ data }: { data: RunCompare }) {
  * The two-or-more case is the one that invalidates an A/B — the delta cannot be
  * attributed to any single change.
  */
+/**
+ * Readable names for the hashed config fields (services/manifest.py
+ * HASHED_FIELDS) that the compare endpoint lists in config_diff.
+ */
+const CONFIG_FIELD_LABEL: Record<string, string> = {
+  provider: "agent provider",
+  model: "agent model",
+  temperature: "temperature",
+  max_tokens: "token limit",
+  agent_version_id: "prompt version",
+  judge_provider: "judge provider",
+  judge_model: "judge model",
+  judge_rubric_id: "rubric",
+  judge_rubric_version: "rubric",
+  test_set_id: "test set",
+  test_set: "test set",
+};
+
+const configFieldLabel = (field: string) =>
+  CONFIG_FIELD_LABEL[field] ?? field.replaceAll("_", " ");
+
 function ConfigDiffBanner({ data }: { data: RunCompare }) {
   // Both manifests are needed to distinguish "identical" from "unknown". A run
   // whose pinned agent version is gone has no manifest, and claiming its config
   // matches would be a guess.
   if (!data.run_a.manifest || !data.run_b.manifest) return null;
 
-  const diff = data.config_diff;
+  const diff = data.config_diff.map(configFieldLabel);
   const hash = data.run_a.manifest.config_hash_short;
 
   if (diff.length === 0) {
@@ -484,7 +579,7 @@ function ConfigDiffBanner({ data }: { data: RunCompare }) {
       <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
         <p>
           One axis changed:{" "}
-          <span className="font-mono text-foreground">{diff[0]}</span>. The
+          <span className="font-medium text-foreground">{diff[0]}</span>. The
           delta below is attributable to it.
         </p>
       </div>
@@ -497,7 +592,7 @@ function ConfigDiffBanner({ data }: { data: RunCompare }) {
         <span className="font-medium text-destructive">
           {diff.length} axes changed at once.
         </span>{" "}
-        <span className="font-mono">{diff.join(", ")}</span>. The delta below
+        <span className="font-medium">{diff.join(", ")}</span>. The delta below
         cannot be attributed to any single one of them — change one axis per
         comparison.
       </p>
@@ -549,20 +644,40 @@ function RunStatsCard({
   const s = run.stats;
   return (
     <div className="rounded-md border p-4 space-y-2">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold">{label}</h3>
-        <span className="text-sm text-muted-foreground">
+        <span className="text-sm text-muted-foreground text-right">
           {run.agent_name}
           {run.agent_version != null && (
             <span className="ml-2 font-mono text-xs">v{run.agent_version}</span>
           )}
         </span>
       </div>
+      {/* A run and its re-judges share agent, version and outputs; only the
+          judge tells them apart. */}
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>
+          judge <span className="font-mono">{modelName(run.judge_model)}</span>
+        </span>
+        {run.source_run_id && (
+          <Badge asChild variant="outline">
+            <Link
+              href={`/runs/${run.source_run_id}`}
+              title={`Re-scores the stored outputs of run ${run.source_run_id.slice(0, 8)}`}
+            >
+              re-judge of {run.source_run_id.slice(0, 8)}
+            </Link>
+          </Badge>
+        )}
+      </div>
       {s && (
         <>
-          <div className="text-2xl font-semibold tabular-nums">
-            {formatPct(s.pass_rate)}
-          </div>
+          <PassRate
+            rate={s.pass_rate}
+            passed={s.passed_cases}
+            scored={s.successful_cases}
+            className="block text-2xl font-semibold"
+          />
           <div className="text-sm text-muted-foreground">
             avg {s.avg_score.toFixed(2)} · {s.successful_cases}/{s.total_cases}{" "}
             scored
@@ -634,12 +749,6 @@ function DimensionDelta({
           const a = da[key] ?? 0;
           const b = db[key] ?? 0;
           const d = b - a;
-          const tone =
-            d > 0
-              ? "text-foreground"
-              : d < 0
-                ? "text-destructive"
-                : "text-muted-foreground";
           return (
             <div
               key={key}
@@ -668,10 +777,7 @@ function DimensionDelta({
                   />
                 </div>
               </div>
-              <span className={`text-right font-mono tabular-nums ${tone}`}>
-                Δ {d > 0 ? "+" : ""}
-                {d.toFixed(2)}
-              </span>
+              <Delta value={d} digits={2} className="text-right" />
             </div>
           );
         })}
@@ -699,12 +805,14 @@ function CaseSide({ label, cr }: { label: string; cr: CaseResult }) {
         <>
           <div>
             <p className="text-xs uppercase text-muted-foreground">Output</p>
-            <pre className="whitespace-pre-wrap text-sm">{cr.agent_output}</pre>
+            {cr.agent_output && (
+              <Markdown text={cr.agent_output} className="text-sm" />
+            )}
           </div>
           {cr.judge_reasoning && (
             <div>
               <p className="text-xs uppercase text-muted-foreground">Judge</p>
-              <p className="text-sm">{cr.judge_reasoning}</p>
+              <Markdown text={cr.judge_reasoning} className="text-sm" />
             </div>
           )}
         </>
@@ -726,15 +834,24 @@ function DiffExplainer({ aId, bId }: { aId: string; bId: string }) {
       api<CompareInsight>(`/api/v1/runs/compare/explain?a=${aId}&b=${bId}`, {
         method: "POST",
       }),
-    onSuccess: (data) => {
-      setInsight(data);
-      toast.success("Diff explanation ready");
-    },
-    onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Failed to explain diff";
-      toast.error(msg);
-    },
   });
+
+  function explain() {
+    // Callbacks passed to mutate() don't fire once this component unmounts.
+    // The view is keyed by the pair, so an explanation that resolves after
+    // the user switched pairs is dropped instead of landing on the new pair.
+    mutation.mutate(undefined, {
+      onSuccess: (data) => {
+        setInsight(data);
+        toast.success("Diff explanation ready");
+      },
+      onError: (err: unknown) => {
+        const msg =
+          err instanceof Error ? err.message : "Failed to explain diff";
+        toast.error(msg);
+      },
+    });
+  }
 
   if (insight === null) {
     return (
@@ -777,7 +894,7 @@ function DiffExplainer({ aId, bId }: { aId: string; bId: string }) {
           <div className="flex sm:flex-col sm:items-end sm:gap-2">
             <Button
               type="button"
-              onClick={() => mutation.mutate()}
+              onClick={explain}
               disabled={mutation.isPending}
               className="gap-2"
             >

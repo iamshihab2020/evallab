@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -20,6 +20,8 @@ from src.models import (
     CompareInsight,
     JudgeRubric,
     Run,
+    Study,
+    StudyRun,
     TestCase,
     TestSet,
 )
@@ -48,7 +50,7 @@ from src.services.manifest import (
 )
 from src.services.runner import execute_rejudge, execute_run
 from src.services.significance import ALPHA, pass_flip_test
-from src.services.stats import compute_stats
+from src.services.stats import PASS_SCORE, compute_stats
 
 router = APIRouter(
     prefix="/runs",
@@ -192,18 +194,20 @@ async def list_runs(
     completed_ids = [r.Run.id for r in rows if r.Run.status == "completed"]
     pass_rates: dict[UUID, float] = {}
     if completed_ids:
-        cr_stmt = (
-            select(CaseResult)
-            .options(selectinload(CaseResult.test_case))
+        # Counted in the database, the same way compute_stats counts: loading
+        # every case result's prompts and outputs just for this took seconds.
+        scored = and_(CaseResult.judge_score.is_not(None), CaseResult.error.is_(None))
+        counts = await db.execute(
+            select(
+                CaseResult.run_id,
+                func.count().filter(scored),
+                func.count().filter(scored, CaseResult.judge_score >= PASS_SCORE),
+            )
             .where(CaseResult.run_id.in_(completed_ids))
+            .group_by(CaseResult.run_id)
         )
-        cr_results = (await db.execute(cr_stmt)).scalars().all()
-        by_run: dict[UUID, list[CaseResult]] = {}
-        for cr in cr_results:
-            by_run.setdefault(cr.run_id, []).append(cr)
-        for run_id, cr_list in by_run.items():
-            stats = compute_stats(cr_list)
-            pass_rates[run_id] = stats.pass_rate
+        for run_id, n_scored, n_passed in counts.all():
+            pass_rates[run_id] = n_passed / n_scored if n_scored else 0.0
 
     return [
         RunListItem(
@@ -683,6 +687,17 @@ async def retry_run_cases(
     targets = {cr.test_case_id for cr in errored} | missing
     if not targets:
         raise HTTPException(400, "Nothing to retry: every case in this run was scored.")
+    if run.source_run_id is None and any(cr.agent_output is not None for cr in errored):
+        # Retrying asks the agent again. Where only the judge failed, a re-judge
+        # may already have scored the old output, and would then be compared
+        # with a judge score for a different one.
+        rejudged = await db.scalar(select(Run.id).where(Run.source_run_id == run_id).limit(1))
+        if rejudged is not None:
+            raise HTTPException(
+                409,
+                "This run has been re-judged, and retrying would replace outputs its "
+                "re-judges already scored. Start a new run instead.",
+            )
 
     for cr in errored:
         await db.delete(cr)
@@ -778,6 +793,15 @@ async def delete_run(run_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     run = await db.get(Run, run_id)
     if run is None:
         raise HTTPException(404, "Run not found")
+    # A study's raters include the re-judges of its runs, so those are pinned too.
+    pinned = [run_id] if run.source_run_id is None else [run_id, run.source_run_id]
+    study_name = await db.scalar(
+        select(Study.name).join(StudyRun).where(StudyRun.run_id.in_(pinned)).limit(1)
+    )
+    if study_name is not None:
+        raise HTTPException(
+            409, f"This run is part of the study “{study_name}”. Delete the study first."
+        )
     await db.delete(run)
     await db.commit()
 

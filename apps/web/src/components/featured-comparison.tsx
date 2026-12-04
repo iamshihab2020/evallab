@@ -5,9 +5,17 @@ import { ArrowUpRight, TrendingDown, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
 
+import {
+  DIRECTION_FILL,
+  DIRECTION_TEXT,
+  Delta,
+  direction,
+} from "@/components/delta";
+import { Verdict } from "@/components/verdict";
 import { api } from "@/lib/api";
 import { pctDelta, toPct } from "@/lib/format";
-import type { RunCompare, RunListItem } from "@/lib/types";
+import { modelName } from "@/lib/models";
+import type { PassFlipTest, RunCompare, RunListItem } from "@/lib/types";
 
 // Pinstripe of dimensions the compare layer also uses. Keep in sync with
 // services/judge.py:DIMENSIONS — we read the same JSON keys.
@@ -32,11 +40,15 @@ function pickFeaturedPair(runs: RunListItem[]): FeaturedPair | null {
   const eligible = runs.filter(
     (r) => r.status === "completed" && r.pass_rate != null,
   );
+  // Only like-for-like pairs: same test set, same judge and rubric, and no
+  // re-judges (those re-score another run's outputs, so they'd pair with it).
   const groups = new Map<string, RunListItem[]>();
   for (const r of eligible) {
-    const list = groups.get(r.test_set_id) ?? [];
+    if (r.source_run_id) continue;
+    const key = `${r.test_set_id}|${r.judge_model}|${r.judge_rubric_version}`;
+    const list = groups.get(key) ?? [];
     list.push(r);
-    groups.set(r.test_set_id, list);
+    groups.set(key, list);
   }
   let best: FeaturedPair | null = null;
   for (const list of groups.values()) {
@@ -71,6 +83,19 @@ export function useFeaturedPair(): FeaturedPair | null {
   );
 }
 
+/** One line on what the pair compares, true to the versions it actually has. */
+function framingFor({ a, b }: FeaturedPair): string {
+  if (a.agent_id !== b.agent_id)
+    return "Two agents, the same test set. Iteration with numbers, not vibes.";
+  const va = a.agent_version;
+  const vb = b.agent_version;
+  if (va == null || vb == null)
+    return "Same agent, two runs. One run has no recorded prompt version, so the change between them is unknown.";
+  if (va === vb)
+    return `Same agent and prompt (v${va}), run twice. The gap is run-to-run variation, not a change you made.`;
+  return `Same agent, two prompt versions. v${va} → v${vb}.`;
+}
+
 export function FeaturedComparison() {
   const pair = useFeaturedPair();
 
@@ -97,10 +122,7 @@ export function FeaturedComparison() {
   // Editorial framing line. Reuses what we know about the pair without
   // burning an LLM call — the compare insight is one click away if the user
   // wants the prose version.
-  const sameAgent = pair.a.agent_id === pair.b.agent_id;
-  const framing = sameAgent
-    ? `Same agent, two prompt versions. v${pair.a.agent_version} → v${pair.b.agent_version}.`
-    : "Two agents, the same test set. Iteration with numbers, not vibes.";
+  const framing = framingFor(pair);
 
   return (
     <article className="relative overflow-hidden rounded-lg border border-border bg-card fade-up">
@@ -121,7 +143,10 @@ export function FeaturedComparison() {
           className="group inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-widest text-muted-foreground transition-colors hover:text-foreground"
         >
           Open in Compare
-          <ArrowUpRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          <ArrowUpRight
+            aria-hidden
+            className="h-3 w-3 transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5"
+          />
         </Link>
       </header>
 
@@ -141,7 +166,7 @@ export function FeaturedComparison() {
             tone="muted"
           />
 
-          <DeltaBlock pct={deltaPct} />
+          <DeltaBlock pct={deltaPct} test={data?.significance ?? null} />
 
           <ScoreSide
             side="B"
@@ -185,10 +210,12 @@ export function FeaturedComparison() {
         {/* Footer: factual provenance. All-mono, all-uppercase, all-muted. */}
         <div className="flex flex-wrap items-center justify-between gap-y-2 border-t border-border/60 pt-4 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
           <span className="truncate">{pair.a.test_set_name}</span>
-          <span className="opacity-60">·</span>
+          <span aria-hidden>·</span>
           <span>{pair.a.total_cases} cases</span>
-          <span className="opacity-60">·</span>
-          <span className="truncate">judge {pair.a.judge_model}</span>
+          <span aria-hidden>·</span>
+          <span className="truncate">
+            judge {modelName(pair.a.judge_model)}
+          </span>
         </div>
       </div>
     </article>
@@ -212,9 +239,8 @@ function ScoreSide({
 }) {
   const alignClass = align === "right" ? "lg:text-right lg:items-end" : "";
   const numColor =
-    tone === "winner" ? "text-foreground" : "text-muted-foreground/80";
-  const pctColor =
-    tone === "winner" ? "text-foreground/60" : "text-muted-foreground/40";
+    tone === "winner" ? "text-foreground" : "text-muted-foreground";
+  const pctColor = "text-muted-foreground";
 
   return (
     <div className={`flex flex-col gap-2 ${alignClass}`}>
@@ -246,7 +272,7 @@ function ScoreSide({
   );
 }
 
-function DeltaBlock({ pct }: { pct: number }) {
+function DeltaBlock({ pct, test }: { pct: number; test: PassFlipTest | null }) {
   const isPositive = pct >= 0;
   const Trend = isPositive ? TrendingUp : TrendingDown;
   return (
@@ -255,15 +281,27 @@ function DeltaBlock({ pct }: { pct: number }) {
           partition so A and B feel separated even before the numbers do */}
       <span aria-hidden className="hidden lg:block h-8 w-px bg-border" />
       <div className="inline-flex items-center gap-1.5 rounded-md border border-foreground/30 bg-foreground/5 px-2.5 py-1">
-        <Trend className="h-3 w-3" strokeWidth={2.25} />
+        <Trend
+          aria-hidden
+          className={`h-3 w-3 ${DIRECTION_TEXT[direction(pct)]}`}
+          strokeWidth={2.25}
+        />
         <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
           Δ
         </span>
-        <span className="font-mono text-sm tabular-nums">
-          {isPositive ? "+" : ""}
-          {pct.toFixed(1)} pts
-        </span>
+        <Delta value={pct} className="text-sm" />
+        <span className="font-mono text-sm text-muted-foreground">pts</span>
       </div>
+      {/* The headline pair is the largest gap on screen, so say whether it
+          survives the sign test before anyone reads too much into it. */}
+      {test && <Verdict verdict={test.verdict} />}
+      {/* The rates above use each run's own scored cases; the sign test only
+          the cases both runs scored, so say how many that was. */}
+      {test && (
+        <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+          sign test · {test.paired_cases} shared cases
+        </span>
+      )}
       <span aria-hidden className="hidden lg:block h-8 w-px bg-border" />
     </div>
   );
@@ -287,13 +325,7 @@ function DimDeltaRow({
   const hi = Math.max(valueA, valueB);
   const baseWidth = (lo / 5) * 100;
   const deltaWidth = ((hi - lo) / 5) * 100;
-  const positive = delta >= 0;
-
-  const tone = positive
-    ? delta === 0
-      ? "text-muted-foreground"
-      : "text-foreground"
-    : "text-destructive";
+  const dir = direction(delta);
 
   return (
     <div className="flex items-center gap-3 text-sm">
@@ -304,17 +336,14 @@ function DimDeltaRow({
           style={{ width: `${baseWidth}%` }}
         />
         <div
-          className={`absolute inset-y-0 ${positive ? "bg-foreground/80" : "bg-destructive/80"}`}
+          className={`absolute inset-y-0 ${DIRECTION_FILL[dir]}`}
           style={{
             left: `${baseWidth}%`,
             width: `${deltaWidth}%`,
           }}
         />
       </div>
-      <span className={`w-14 text-right font-mono tabular-nums ${tone}`}>
-        {delta > 0 ? "+" : ""}
-        {delta.toFixed(2)}
-      </span>
+      <Delta value={delta} digits={2} className="w-14 text-right" />
     </div>
   );
 }

@@ -52,6 +52,14 @@ function errorMessage(res: Response, body: string): string {
   return `${res.status} ${res.statusText}${body ? `: ${body}` : ""}`;
 }
 
+/**
+ * True only for a real 404. A timeout, a 500 or a sleeping API is not "not
+ * found", and saying so would send people away from a page that exists.
+ */
+export function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
+
 export function apiUrl(path: string): string {
   return `${BASE_URL}${path}`;
 }
