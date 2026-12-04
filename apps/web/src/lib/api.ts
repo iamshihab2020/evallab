@@ -1,5 +1,10 @@
+import { getOwnerKey } from "@/lib/owner-key";
+
 const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
-const API_KEY = process.env.NEXT_PUBLIC_API_KEY ?? "";
+
+/** Shown when the API refuses a request for want of the owner key. */
+export const OWNER_KEY_NEEDED =
+  "This is a read-only demo. Use Owner sign-in to make changes.";
 
 export class ApiError extends Error {
   constructor(
@@ -24,8 +29,11 @@ export async function api<T = unknown>(
   if (!headers.has("Content-Type") && init.body && !isFormData) {
     headers.set("Content-Type", "application/json");
   }
-  if (API_KEY) {
-    headers.set("X-API-Key", API_KEY);
+  // A key passed by the caller wins: the sign-in dialog tests a candidate key
+  // before storing it.
+  const ownerKey = getOwnerKey();
+  if (ownerKey && !headers.has("X-API-Key")) {
+    headers.set("X-API-Key", ownerKey);
   }
 
   const res = await fetch(url, { ...init, headers });
@@ -43,6 +51,7 @@ export async function api<T = unknown>(
 
 /** FastAPI errors are {"detail": "..."}: show that sentence, not raw JSON. */
 function errorMessage(res: Response, body: string): string {
+  if (res.status === 401) return OWNER_KEY_NEEDED;
   try {
     const parsed = JSON.parse(body) as { detail?: unknown };
     if (typeof parsed.detail === "string") return parsed.detail;

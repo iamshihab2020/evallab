@@ -22,7 +22,7 @@ evallab/
 ├── render.yaml                    # Render IaC for the backend service
 ├── .github/
 │   ├── SPEC.md                    # Authoritative build plan / schemas / API design
-│   └── workflows/                 # (placeholder, .gitkeep)
+│   └── workflows/ci.yml           # Lint, types, tests, migration up/down/up, web build
 ├── plans/                         # Phase-by-phase implementation plans (phase-1..7)
 │
 ├── apps/
@@ -33,17 +33,18 @@ evallab/
 │   │   ├── .env.example           # Backend env template (copy → .env)
 │   │   ├── alembic/
 │   │   │   ├── env.py
-│   │   │   └── versions/          # 6 migrations: 0001_initial … 0006_dimensions_and_tokens
+│   │   │   └── versions/          # 11 migrations: 0001_initial … 0011_case_results_unique
 │   │   ├── src/
 │   │   │   ├── main.py            # App entrypoint: routers, CORS, lifespan (auto-seed)
 │   │   │   ├── config.py          # Pydantic Settings (env vars)
 │   │   │   ├── db.py              # Async engine + session factory
-│   │   │   ├── deps.py            # verify_api_key dependency
-│   │   │   ├── models.py          # SQLAlchemy ORM models (8 tables)
+│   │   │   ├── deps.py            # verify_api_key: owner key + public-read mode
+│   │   │   ├── models.py          # SQLAlchemy ORM models (11 tables)
 │   │   │   ├── schemas.py         # Pydantic request/response schemas
 │   │   │   ├── routes/            # HTTP endpoints (one module per resource)
-│   │   │   │   ├── health.py  test_sets.py  test_cases.py  agents.py
-│   │   │   │   ├── runs.py    calibration.py  usage.py  seeds.py  debug.py
+│   │   │   │   ├── health.py  auth.py  test_sets.py  test_cases.py  agents.py
+│   │   │   │   ├── runs.py  rubrics.py  calibration.py  studies.py
+│   │   │   │   ├── usage.py  seeds.py  debug.py
 │   │   │   ├── services/          # Business logic (no HTTP concerns)
 │   │   │   │   ├── runner.py       # Orchestrates a full eval run
 │   │   │   │   ├── llm.py          # Groq client: rate limiter + retries
@@ -98,12 +99,14 @@ evallab/
   under `/api/v1`, and defines a **lifespan** hook that on startup (1) auto-seeds
   the three demo datasets (idempotent) and (2) heals orphaned/stuck runs.
 - **`config.py`** — `pydantic-settings` reads `DATABASE_URL`, `GROQ_API_KEY`,
-  `EVALLAB_API_KEY`, `CORS_ORIGINS` from `.env`.
+  `EVALLAB_API_KEY`, `EVALLAB_PUBLIC_READ`, `CORS_ORIGINS` from `.env`.
 - **`db.py`** — Async SQLAlchemy engine (`create_async_engine`) + `async_sessionmaker`.
 - **`deps.py`** — `verify_api_key`: no-op when `EVALLAB_API_KEY` is unset (local
-  dev), otherwise enforces the `X-API-Key` header.
+  dev). Otherwise the `X-API-Key` header must be the owner key, except that with
+  `EVALLAB_PUBLIC_READ=true` read-only requests (GET) need no key. The API
+  refuses to start with public read on and an empty key.
 
-**Data model (`models.py`)** — 8 tables, all UUID PKs, all timestamps `timestamptz`:
+**Data model (`models.py`)** — 11 tables, all UUID PKs, all timestamps `timestamptz`:
 
 | Model            | Purpose                                                                            |
 | ---------------- | ---------------------------------------------------------------------------------- |
@@ -115,14 +118,23 @@ evallab/
 | `CaseResult`     | Per-case agent output + judge score + 4 dimension scores + token counts            |
 | `HumanScore`     | Manual 1–5 score on a `CaseResult` for judge calibration                           |
 | `CompareInsight` | Cached LLM explanation of why two runs differ (keyed by run pair)                  |
+| `JudgeRubric`    | Append-only versions of the judge's rubric text; every run pins one                |
+| `Study`          | A named set of runs compared as raters (judge against judge, judge against human)  |
+| `StudyRun`       | Link row: which runs a study pins, and each one's role                             |
 
 **Routes (`routes/`)** — REST endpoints, one module per resource:
 
-- `health` — `/health` liveness (also the wake-up probe).
+- `health` — `/health` liveness (also the wake-up probe); reports whether a key
+  is required and whether public read is on.
+- `auth` — `POST /auth/check`: 204 when the presented owner key is right.
 - `test_sets` / `test_cases` — CRUD for sets and their cases (incl. bulk add).
 - `agents` — CRUD + `/{id}/versions` (edits mint a new version).
 - `runs` — **start a run**, list, get detail, `/compare`, `/compare/explain`,
-  `/{id}/cluster-failures`, `/{id}/export` (Markdown), delete.
+  `/{id}/cluster-failures`, `/{id}/export` (Markdown), `/{id}/retry` (errored
+  or missing cases only), `/{id}/rejudge` (score stored outputs with another
+  judge), delete.
+- `rubrics` — list, read and append judge rubric versions.
+- `studies` — create, list, read and delete judge studies.
 - `calibration` — set/delete a human score, `GET /runs/{id}/calibration` (κ + matrix).
 - `usage` — `GET /today`: token/cost spend vs Groq's daily quota.
 - `seeds` — manually (re)load demo datasets.
@@ -135,24 +147,32 @@ evallab/
   (`MAX_CONCURRENT_CASES = 5`), and for each case calls the agent then the judge.
   **Per-case errors are isolated** (`errored=True`) — they never fail the whole run.
 - **`llm.py`** — Groq wrapper via the OpenAI SDK (`base_url=api.groq.com`). Houses
-  the **`RateLimiter`** (trailing-60s token bucket, **28 RPM**), 429 retry with
-  exponential backoff (1/2/4/8s, 4 attempts), `call_llm` / `call_llm_json` (JSON
-  mode with parse-retry), and per-call token-usage extraction.
+  the **`RateLimiter`** (trailing-60s token bucket, **28 RPM**), retries on 429,
+  5xx, timeouts and connection errors (jittered exponential backoff, honours
+  `Retry-After`, 4 attempts), `call_llm` / `call_llm_json` (JSON mode with
+  parse-retry), and per-call token-usage extraction.
 - **`judge.py`** — LLM-as-judge. Scores a response 1–5 on **accuracy,
   completeness, tone, safety** plus a derived overall, returning structured JSON
   with reasoning. Injects optional domain context.
 - **`stats.py`** — Aggregates `CaseResult` rows into distributions, per-category
-  stats, worst cases, token/cost rollups (over successful cases only).
+  stats and worst cases over successful cases; token and cost rollups span
+  every result, so agent spend counts even when the judge errored.
 - **`clustering.py`** — Groups low-scoring cases into named failure themes.
 - **`diff_analyzer.py`** — Generates the prose "explain the difference" insight.
-- **`calibration.py`** — Cohen's κ, percent agreement, 5×5 confusion matrix.
+- **`calibration.py`** — Cohen's κ (unweighted and quadratic-weighted) with a
+  bootstrap interval, percent agreement, 5×5 confusion matrix.
+- **`significance.py`** — Exact sign test on pass/fail flips between two runs.
+- **`study.py`** — Agreement between every pair of raters in a study, with
+  intervals and an equivalence margin.
+- **`manifest.py`** — The nine-field run config and its sha256 hash.
 - **`pricing.py`** — Per-model token→USD rates (Groq pricing; unknown models → $0).
 - **`exporter.py`** — Renders a completed run as Markdown.
 
-**Migrations (`alembic/versions/`)** — schema evolves across 6 numbered
-migrations, from `0001_initial_schema` through `0006_dimensions_and_tokens`
-(adding AI insights, human scores, agent versions, domain context, and
-per-dimension scores + token tracking).
+**Migrations (`alembic/versions/`)** — schema evolves across 11 numbered
+migrations, from `0001_initial_schema` through `0011_case_results_unique`
+(adding AI insights, human scores, agent versions, domain context,
+per-dimension scores and token tracking, judge rubrics, the run config hash,
+re-judge links, studies, and one result per case).
 
 ### Frontend (Next.js 16 — `apps/web/src`)
 
@@ -161,8 +181,11 @@ per-dimension scores + token tracking).
   `compare` for diffing two runs, `studies` for judge studies and a home
   `page.tsx`.
 - **`lib/api.ts`** — Central `fetch` wrapper: prefixes `NEXT_PUBLIC_API_BASE_URL`,
-  sets JSON content type (skips for FormData), injects the `X-API-Key` header
-  when `NEXT_PUBLIC_API_KEY` is set, and throws a typed `ApiError` on non-2xx.
+  sets JSON content type (skips for FormData), sends the `X-API-Key` header
+  when an owner key is stored for the tab, and throws a typed `ApiError` on
+  non-2xx.
+- **`lib/owner-key.ts`** / **`lib/use-access.ts`** — The owner key in
+  `sessionStorage`, and a hook that says whether the app is read-only.
 - **`lib/types.ts`** — TypeScript mirrors of the backend Pydantic schemas.
 - **`components/ui/`** — shadcn/ui primitives (button, table, dialog, select,
   slider, tooltip, …). The Radix-based ones import from
@@ -249,8 +272,9 @@ per-dimension scores + token tracking).
 ### Config / auth flow
 
 - Backend reads `.env` via `config.py`. If `EVALLAB_API_KEY` is set, `deps.verify_api_key`
-  guards requests; the frontend mirrors the key as `NEXT_PUBLIC_API_KEY` and
-  `lib/api.ts` sends it. Locally both are blank → auth is a no-op.
+  guards requests. The owner types the key into the app's sign-in dialog and
+  `lib/api.ts` sends it; it is never in the frontend env. Locally the key is
+  blank → auth is a no-op.
 
 ---
 
@@ -289,9 +313,9 @@ per-dimension scores + token tracking).
 | Database      | **PostgreSQL** on **Neon** (free tier; async `postgresql+asyncpg://` scheme) |
 | Backend host  | **Render** (free tier; sleeps after 15 min idle — hence the wake-up banner)  |
 | Frontend host | **Vercel** (free tier; root dir `apps/web`)                                  |
-| LLM provider  | **Groq** — `llama-3.3-70b-versatile` for both agent and judge                |
+| LLM provider  | **Groq** — `openai/gpt-oss-120b` for both agent and judge                    |
 
-**Free-tier constraints that shape the design:** Groq 30 RPM / 6k TPM / 1k RPD
+**Free-tier constraints that shape the design:** Groq 30 RPM / 1k RPD (token limits vary by model)
 (runner self-caps at 28 RPM with retries); Render cold starts; Neon auto-suspend.
 
 ---
@@ -302,14 +326,14 @@ per-dimension scores + token tracking).
 > frontend (`apps/web`) run separately. You need a Postgres database (Neon) and a
 > Groq API key — both free, no credit card.
 
-### Prerequisites — what's installed vs. missing on this machine
+### Prerequisites
 
-| Tool         | Needed for       | Status here                                 |
-| ------------ | ---------------- | ------------------------------------------- |
-| Node.js      | frontend         | ✅ v24.15.0                                 |
-| pnpm         | frontend         | ✅ 11.0.9                                   |
-| Python ≥3.11 | backend          | ✅ 3.14 on PATH (uv manages its own anyway) |
-| **`uv`**     | backend deps/run | ❌ **not installed — install it first**     |
+| Tool         | Needed for       |
+| ------------ | ---------------- |
+| Node.js      | frontend         |
+| pnpm         | frontend         |
+| Python ≥3.11 | backend          |
+| `uv`         | backend deps/run |
 
 Install `uv` (Windows PowerShell):
 
@@ -325,24 +349,24 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 cd apps/api
 cp .env.example .env          # then fill DATABASE_URL + GROQ_API_KEY (see §6)
 uv sync                       # install deps from uv.lock
-uv run alembic upgrade head   # apply the 6 migrations
-uv run uvicorn src.main:app --reload   # → http://localhost:8000
+uv run alembic upgrade head   # apply the migrations
+uv run uvicorn src.main:app --reload --port 8080   # → http://localhost:8080
 ```
 
 On first boot the lifespan hook auto-seeds the three demo datasets. Verify with
-`http://localhost:8000/api/v1/health` and the interactive docs at
-`http://localhost:8000/docs`.
+`http://localhost:8080/api/v1/health` and the interactive docs at
+`http://localhost:8080/docs`.
 
 ### Frontend — `apps/web` (new terminal)
 
 ```bash
 cd apps/web
-cp .env.local.example .env.local   # defaults already point at localhost:8000
+cp .env.local.example .env.local   # defaults already point at localhost:8080
 pnpm install
-pnpm dev                           # → http://localhost:3000
+pnpm dev                           # → http://localhost:3030
 ```
 
-Open **http://localhost:3000**.
+Open **http://localhost:3030**. `bash dev.sh` from the repo root starts both.
 
 ### Tests (optional)
 
@@ -353,30 +377,34 @@ cd apps/web && pnpm lint            # frontend lint
 
 ---
 
-## 6. Do We Need a `.env`? — Yes (and they're missing)
+## 6. Environment files
 
-Neither env file exists yet — **you must create both before the app will run.**
+Both are gitignored. Create each from its example before the app will run.
 
-| File                  | Status     | Action                                               |
-| --------------------- | ---------- | ---------------------------------------------------- |
-| `apps/api/.env`       | ❌ missing | `cp apps/api/.env.example apps/api/.env` and fill in |
-| `apps/web/.env.local` | ❌ missing | `cp apps/web/.env.local.example apps/web/.env.local` |
+| File                  | Create with                                          |
+| --------------------- | ---------------------------------------------------- |
+| `apps/api/.env`       | `cp apps/api/.env.example apps/api/.env` and fill in |
+| `apps/web/.env.local` | `cp apps/web/.env.local.example apps/web/.env.local` |
 
 ### Backend `.env` (`apps/api/.env`)
 
-| Var               | Required?              | Notes                                                                                                              |
-| ----------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`    | **yes**                | Neon connection string. **Rewrite the scheme** to `postgresql+asyncpg://` — SQLAlchemy refuses to start otherwise. |
-| `GROQ_API_KEY`    | **yes** (to run evals) | Free key from <https://console.groq.com>. Without it, agent/judge calls fail (the app still boots).                |
-| `EVALLAB_API_KEY` | no (local)             | Leave blank locally → auth is a no-op. Set in production.                                                          |
-| `CORS_ORIGINS`    | yes                    | Comma-separated; keep `http://localhost:3000` for dev.                                                             |
+| Var                   | Required?              | Notes                                                                                                              |
+| --------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`        | **yes**                | Neon connection string. **Rewrite the scheme** to `postgresql+asyncpg://` — SQLAlchemy refuses to start otherwise. |
+| `GROQ_API_KEY`        | **yes** (to run evals) | Free key from <https://console.groq.com>. Without it, agent/judge calls fail (the app still boots).                |
+| `EVALLAB_API_KEY`     | no (local)             | The owner key. Leave blank locally → auth is a no-op. Set in production.                                           |
+| `EVALLAB_PUBLIC_READ` | no                     | `true` on a public demo: reads need no key, every write needs the owner key.                                       |
+| `CORS_ORIGINS`        | yes                    | Comma-separated; keep `http://localhost:3030` for dev.                                                             |
 
 ### Frontend `.env.local` (`apps/web/.env.local`)
 
-| Var                        | Required?  | Notes                                                                    |
-| -------------------------- | ---------- | ------------------------------------------------------------------------ |
-| `NEXT_PUBLIC_API_BASE_URL` | yes        | `http://localhost:8000` locally (the example default).                   |
-| `NEXT_PUBLIC_API_KEY`      | no (local) | Leave blank locally; in prod must equal the backend's `EVALLAB_API_KEY`. |
+| Var                        | Required? | Notes                                                  |
+| -------------------------- | --------- | ------------------------------------------------------ |
+| `NEXT_PUBLIC_API_BASE_URL` | yes       | `http://localhost:8080` locally (the example default). |
+
+There is no API key in the frontend env. Every `NEXT_PUBLIC_*` value ships in
+the browser bundle, so the owner types the key into the app's "Owner sign-in"
+dialog and it is kept in `sessionStorage` for that tab.
 
 **Minimum to get running locally:** a Neon `DATABASE_URL` (with the asyncpg
 scheme) and a `GROQ_API_KEY` in `apps/api/.env`. The frontend example file works

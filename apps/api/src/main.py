@@ -5,8 +5,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.config import settings
+from src.deps import check_auth_settings
 from src.routes import (
     agents,
+    auth,
     calibration,
     debug,
     health,
@@ -24,6 +26,7 @@ from src.seeds.load_all import auto_seed_on_startup
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    check_auth_settings()
     # Idempotent: each seed checks for an existing test set by name. Safe to
     # call on every cold start; runs against the same DB Render is wired to.
     await auto_seed_on_startup()
@@ -42,6 +45,7 @@ app.add_middleware(
 )
 
 app.include_router(health.router, prefix="/api/v1")
+app.include_router(auth.router, prefix="/api/v1")
 app.include_router(test_sets.router, prefix="/api/v1")
 app.include_router(test_cases.router, prefix="/api/v1")
 app.include_router(agents.router, prefix="/api/v1")
