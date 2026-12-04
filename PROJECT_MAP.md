@@ -33,7 +33,7 @@ evallab/
 │   │   ├── .env.example           # Backend env template (copy → .env)
 │   │   ├── alembic/
 │   │   │   ├── env.py
-│   │   │   └── versions/          # 14 migrations: 0001_initial … 0014_swaps
+│   │   │   └── versions/          # 15 migrations: 0001_initial … 0015_checks
 │   │   ├── src/
 │   │   │   ├── main.py            # App entrypoint: routers, CORS, lifespan (auto-seed)
 │   │   │   ├── config.py          # Pydantic Settings (env vars)
@@ -59,6 +59,8 @@ evallab/
 │   │   │   │   ├── swap_verdict.py # Safe / not safe / not enough data
 │   │   │   │   ├── swap_report.py  # A swap's report: canonical JSON, hash, verify
 │   │   │   │   ├── planner.py      # Paired cases a tolerance needs
+│   │   │   │   ├── checks.py       # Judge-free checks on one output
+│   │   │   │   ├── drift.py        # How two runs' checks differ
 │   │   │   │   └── exporter.py     # Markdown export of a run
 │   │   │   └── seeds/              # Demo datasets (idempotent loaders)
 │   │   │       ├── sms_support_v1.py  code_review_v1.py
@@ -136,8 +138,11 @@ evallab/
   is required and whether public read is on.
 - `auth` — `POST /auth/check`: 204 when the presented owner key is right.
 - `test_sets` / `test_cases` — CRUD for sets and their cases (incl. bulk add).
+  A set can carry an `output_schema`; a keyword outside the supported subset is
+  refused when it is saved.
 - `agents` — CRUD + `/{id}/versions` (edits mint a new version).
 - `runs` — **start a run**, list, get detail, `/compare`, `/compare/explain`,
+  `/drift` (how the two runs' outputs differ, no judge),
   `/{id}/cluster-failures`, `/{id}/export` (Markdown), `/{id}/retry` (errored
   or missing cases only), `/{id}/rejudge` (score stored outputs with another
   judge), delete.
@@ -194,15 +199,24 @@ evallab/
   candidate to come out safe 8 times in 10, and the smallest tolerance a number
   of cases can confirm. Matches the verdict's own rules (its minimum case count
   and zero-failure bound); a measured agreement carries a Wilson interval.
+- **`checks.py`** — Measures one output without a model: length, markdown
+  (tables, headings, lists, code blocks), valid JSON, the test set's schema,
+  refusal phrases, a tool call written as JSON, and cut-off at the token
+  limit. Stored on `case_results.checks` as a cache, recomputed on read when
+  missing, made by older rules or against another schema.
+- **`drift.py`** — Compares two runs' checks case by case: the paired
+  difference with a bootstrap interval, flagged past a size floor (and, for
+  yes/no checks, the exact sign test). Descriptive; never touches a verdict.
 - **`pricing.py`** — Per-model token→USD rates (Groq pricing; unknown models → $0).
 - **`exporter.py`** — Renders a completed run as Markdown.
 
-**Migrations (`alembic/versions/`)** — schema evolves across 14 numbered
-migrations, from `0001_initial_schema` through `0014_swaps`
+**Migrations (`alembic/versions/`)** — schema evolves across 15 numbered
+migrations, from `0001_initial_schema` through `0015_checks`
 (adding AI insights, human scores, agent versions, domain context,
 per-dimension scores and token tracking, judge rubrics, the run config hash,
 re-judge links, studies, one result per case, imports and snapshots, and the
-re-hash that pins every run to its cases, and swaps).
+re-hash that pins every run to its cases, swaps, and output checks with a
+test set's output schema).
 
 ### Frontend (Next.js 16 — `apps/web/src`)
 
@@ -235,6 +249,7 @@ re-hash that pins every run to its cases, and swaps).
   Swaps use `swap-verdict.tsx` (badge, sentence, interval bar),
   `swap-report.tsx` (flip list, hash, download and verify) and
   `swap-planner.tsx` (the case planner on the form and its note on the report).
+  Compare shows `drift-table.tsx` (behaviour drift between the two runs).
 - **Design tokens** live in `app/globals.css`: colours for both themes, the
   `--better` / `--worse` pair every delta reads, and the `.eyebrow`,
   `.font-display`, `.fade-up` and `.skeleton` utilities. Fonts (IBM Plex Sans,
@@ -293,7 +308,8 @@ re-hash that pins every run to its cases, and swaps).
 
 - **Compare** (`compare` page) → `GET /runs/compare` diffs two runs; _Explain the
   difference_ → `POST /runs/compare/explain` runs `diff_analyzer.py` and caches
-  the result in `CompareInsight`.
+  the result in `CompareInsight`. Its _Behaviour drift_ table
+  (`components/drift-table.tsx`) reads `GET /runs/drift`.
 - **Failure clustering** → `POST /runs/{id}/cluster-failures` runs
   `clustering.py`, stores themes on `Run.failure_clusters`.
 - **Calibration** (`runs/[id]/calibrate`) → human scores saved via

@@ -32,6 +32,8 @@ export type TestSet = {
   name: string;
   description: string | null;
   domain_context: string | null;
+  // A JSON schema every output is checked against; a small subset of keywords.
+  output_schema: Record<string, unknown> | null;
   case_count: number;
   created_at: string;
   updated_at: string;
@@ -361,8 +363,54 @@ export type CaseResult = {
   dim_tone: number | null;
   dim_safety: number | null;
   error: string | null;
+  // Values measured without a model (checks.py); null on older rows.
+  checks: Record<string, unknown> | null;
   created_at: string;
   human_score: HumanScore | null;
+};
+
+// --- Behaviour drift (schemas.py: DriftReport, DriftRow) ---
+
+export type DriftCheck =
+  | "chars"
+  | "words"
+  | "tokens"
+  | "has_table"
+  | "has_heading"
+  | "has_list"
+  | "has_code_block"
+  | "json_valid"
+  | "schema_valid"
+  | "refusal"
+  | "tool_call"
+  | "cut_off"
+  | "tool_call_changed";
+
+export type DriftRow = {
+  check: DriftCheck;
+  // number: a mean in characters, words or tokens. rate: a percentage.
+  kind: "number" | "rate";
+  baseline: number;
+  candidate: number;
+  // Candidate minus baseline: points for rates, units for numbers.
+  difference: number;
+  ci_low: number | null;
+  ci_high: number | null;
+  flagged: boolean;
+  n: number;
+  case_ids_changed: string[];
+};
+
+export type DriftReport = {
+  baseline_run_id: string;
+  candidate_run_id: string;
+  paired_cases: number;
+  checks_version: number;
+  has_schema: boolean;
+  level: number;
+  resamples: number;
+  seed: number;
+  rows: DriftRow[];
 };
 
 export type CalibrationItem = {

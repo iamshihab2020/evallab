@@ -13,6 +13,7 @@ import {
   Delta,
   direction,
 } from "@/components/delta";
+import { DriftTable } from "@/components/drift-table";
 import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
 import { PassRate } from "@/components/pass-rate";
@@ -397,6 +398,8 @@ function CompareView({ data }: { data: RunCompare }) {
         <RunStatsCard label="Run A" run={data.run_a} />
         <RunStatsCard label="Run B" run={data.run_b} />
       </div>
+
+      <DriftTable aId={data.run_a.id} bId={data.run_b.id} />
 
       <div className="text-sm text-muted-foreground">
         {data.cases_improved.length} improved · {data.cases_regressed.length}{" "}

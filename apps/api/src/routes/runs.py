@@ -1,4 +1,4 @@
-"""Runs endpoints: start, list, detail, delete."""
+"""Runs endpoints: start, list, detail, compare, drift, delete."""
 
 from __future__ import annotations
 
@@ -31,6 +31,8 @@ from src.routes.swaps import swap_pinning
 from src.schemas import (
     CaseResultRead,
     CompareInsightContent,
+    DriftReport,
+    DriftRow,
     FailureCluster,
     PassFlipTest,
     RunCompare,
@@ -40,6 +42,9 @@ from src.schemas import (
     RunRejudge,
     RunStart,
 )
+from src.services import drift
+from src.services.calibration import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED
+from src.services.checks import CHECKS_VERSION, checks_for
 from src.services.clustering import cluster_failures
 from src.services.diff_analyzer import PromptSnapshot, explain_diff
 from src.services.exporter import export_run_md
@@ -441,6 +446,79 @@ def _significance(pass_pairs: list[tuple[bool, bool]]) -> PassFlipTest | None:
         p_value=t.p_value,
         alpha=ALPHA,
         verdict=t.verdict,
+    )
+
+
+async def _max_tokens(db: AsyncSession, run: Run) -> int | None:
+    """The token limit the run's pinned agent version used, if it is still stored."""
+    if run.agent_version_id is None:
+        return None
+    version = await db.get(AgentVersion, run.agent_version_id)
+    return version.max_tokens if version is not None else None
+
+
+# Declared before /{run_id}, which would otherwise read "drift" as an id.
+@router.get("/drift", response_model=DriftReport)
+async def drift_runs(
+    a: UUID = Query(..., description="The baseline run"),
+    b: UUID = Query(..., description="The candidate run"),
+    db: AsyncSession = Depends(get_db),
+) -> DriftReport:
+    """How the two runs' outputs differ in length, format, refusals and tool calls.
+
+    No judge is involved, so unlike /compare the rubrics may differ. Checks
+    missing from a row, or made by older rules or against another schema, are
+    computed again from the stored output (services/checks.py).
+    """
+    baseline = await db.get(Run, a)
+    candidate = await db.get(Run, b)
+    if baseline is None or candidate is None:
+        raise HTTPException(404, "Run not found")
+    if baseline.test_set_id != candidate.test_set_id:
+        raise HTTPException(400, "Cannot compare runs from different test sets.")
+    if baseline.status != "completed" or candidate.status != "completed":
+        raise HTTPException(409, "Both runs must be completed before comparison.")
+
+    test_set = await db.get(TestSet, baseline.test_set_id)
+    schema = test_set.output_schema if test_set is not None else None
+    limits = {
+        baseline.id: await _max_tokens(db, baseline),
+        candidate.id: await _max_tokens(db, candidate),
+    }
+    results = (await db.scalars(select(CaseResult).where(CaseResult.run_id.in_([a, b])))).all()
+    by_run: dict[UUID, dict[UUID, CaseResult]] = {a: {}, b: {}}
+    for cr in results:
+        by_run[cr.run_id][cr.test_case_id] = cr
+
+    def position(case_id: UUID) -> tuple[int, str]:
+        case = by_run[a][case_id].test_case
+        return (case.position if case is not None else 0, str(case_id))
+
+    def checks(cr: CaseResult) -> dict[str, object] | None:
+        return checks_for(
+            cr.checks,
+            cr.agent_output,
+            tokens=cr.agent_output_tokens,
+            max_tokens=limits[cr.run_id],
+            schema=schema,
+        )
+
+    pairs = []
+    for case_id in sorted(set(by_run[a]) & set(by_run[b]), key=position):
+        ca, cb = checks(by_run[a][case_id]), checks(by_run[b][case_id])
+        if ca is not None and cb is not None:
+            pairs.append((case_id, ca, cb))
+
+    return DriftReport(
+        baseline_run_id=a,
+        candidate_run_id=b,
+        paired_cases=len(pairs),
+        checks_version=CHECKS_VERSION,
+        has_schema=schema is not None,
+        level=drift.LEVEL,
+        resamples=BOOTSTRAP_RESAMPLES,
+        seed=BOOTSTRAP_SEED,
+        rows=[DriftRow.model_validate(r, from_attributes=True) for r in drift.drift_rows(pairs)],
     )
 
 
