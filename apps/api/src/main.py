@@ -16,6 +16,7 @@ from src.routes import (
     debug,
     health,
     imports,
+    retirements,
     rubrics,
     runs,
     seeds,
@@ -27,11 +28,14 @@ from src.routes import (
 )
 from src.routes.runs import heal_orphaned_runs
 from src.seeds.load_all import auto_seed_on_startup
+from src.services.retirements import shipped as retirement_list
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     check_auth_settings()
+    # A malformed retirement entry stops the API here, not at the first run.
+    retirement_list()
     # Idempotent: each seed checks for an existing test set by name. Safe to
     # call on every cold start; runs against the same DB Render is wired to.
     await auto_seed_on_startup()
@@ -71,6 +75,7 @@ app.include_router(debug.router, prefix="/api/v1")
 app.include_router(rubrics.router, prefix="/api/v1")
 app.include_router(runs.router, prefix="/api/v1")
 app.include_router(imports.router, prefix="/api/v1")
+app.include_router(retirements.router, prefix="/api/v1")
 app.include_router(swaps.router, prefix="/api/v1")
 app.include_router(calibration.router, prefix="/api/v1")
 app.include_router(studies.router, prefix="/api/v1")

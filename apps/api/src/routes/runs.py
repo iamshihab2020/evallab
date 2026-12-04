@@ -10,7 +10,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.config import DEFAULT_MODEL, RETIRED_MODELS
+from src.config import DEFAULT_MODEL
 from src.db import AsyncSessionLocal, get_db
 from src.deps import verify_api_key
 from src.models import (
@@ -61,6 +61,7 @@ from src.services.manifest import (
     config_from_manifest,
     diff_config,
 )
+from src.services.retirements import for_run, format_day, retired_on_groq, shipped, today_utc
 from src.services.runner import execute_imported, execute_rejudge, execute_run
 from src.services.significance import ALPHA, pass_flip_test
 from src.services.snapshots import get_or_create_snapshot
@@ -124,16 +125,9 @@ async def start_run(
     # front and say how to fix it, instead of launching thirty doomed calls. An
     # agent called at another endpoint is not on Groq, so its model name is not
     # checked against Groq's list.
-    checked = [("judge", body.judge_model)]
     if endpoint is None:
-        checked.insert(0, ("agent version", version.model))
-    for label, model in checked:
-        if model in RETIRED_MODELS:
-            raise HTTPException(
-                400,
-                f"The {label} uses {model}, which Groq has retired. "
-                "Edit the agent (or pick another judge) to choose a current model.",
-            )
+        _refuse_retired(version.model, "agent version", "Edit the agent to choose a current model.")
+    _refuse_retired(body.judge_model, "judge", "Pick another judge.")
 
     # Resolve which rubric this run pins to. Default = latest, same as the agent
     # version. Pinning an older one is how you reproduce a historical run exactly.
@@ -235,21 +229,16 @@ async def replay_run(
     background: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> RunRead:
-    """Run an imported run's inputs through a candidate model, as a new run.
+    """Run another run's inputs through a candidate model, as a new run.
 
-    Only the candidate is called; the baseline's outputs are the imported ones.
-    The new run pins the imported run's frozen cases, judge and rubric, so the
-    two can form a swap. The candidate becomes a prompt agent of its own.
+    Only the candidate is called; the baseline keeps the outputs it has, whether
+    they were imported or produced here. The new run pins the source run's
+    frozen cases, judge and rubric, so the two can form a swap even if the test
+    set was edited since. The candidate becomes a prompt agent of its own.
     """
     source = await db.get(Run, run_id)
     if source is None:
         raise HTTPException(404, "Run not found")
-    if source.origin != "imported":
-        raise HTTPException(
-            400,
-            "Only an imported run can be replayed. For a run EvalLab called itself, "
-            "start a new run on its test set.",
-        )
     model = body.model.strip()
     if not model:
         raise HTTPException(400, "Name the candidate's model.")
@@ -427,6 +416,14 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
             config_hash_v1=run.config_hash_v1,
         )
 
+    retirements = for_run(
+        shipped().entries,
+        agent_provider_label=agent_provider(agent, run.agent_endpoint),
+        agent_model=agent_model,
+        judge_model=run.judge_model,
+        today=today_utc(),
+    )
+
     return RunDetail(
         id=run.id,
         test_set_id=run.test_set_id,
@@ -455,6 +452,7 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
         case_results=[CaseResultRead.model_validate(cr) for cr in case_results],
         stats=stats,
         failure_clusters=clusters,
+        retirements=retirements,
     )
 
 
@@ -808,11 +806,14 @@ async def explain_compare(
     return insight
 
 
-def _refuse_retired(model: str, label: str) -> None:
-    if model in RETIRED_MODELS:
+def _refuse_retired(model: str, label: str, fix: str = "Pick a current model.") -> None:
+    """Refuse a Groq model past its shutdown date (data/retirements.json)."""
+    entry = retired_on_groq(model)
+    if entry is not None:
         raise HTTPException(
             400,
-            f"The {label} uses {model}, which Groq has retired. Pick a current model.",
+            f"The {label} uses {model}, which Groq retired on "
+            f"{format_day(entry.retires_on)}. {fix}",
         )
 
 

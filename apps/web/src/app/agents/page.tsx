@@ -6,6 +6,7 @@ import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
+import { AgentsRetirementBanner } from "@/components/retirement-notice";
 import { RowLink, RowList } from "@/components/row-link";
 import { ListSkeleton } from "@/components/skeleton";
 import { StatStrip } from "@/components/stat-strip";
@@ -51,6 +52,7 @@ export default function AgentsPage() {
         />
       ) : (
         <>
+          <AgentsRetirementBanner />
           <StatStrip
             items={[
               {

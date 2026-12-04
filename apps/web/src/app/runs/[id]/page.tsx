@@ -37,6 +37,7 @@ import { QueryError } from "@/components/query-error";
 import { DetailSkeleton } from "@/components/skeleton";
 import { PassRate } from "@/components/pass-rate";
 import { ReplayDialog } from "@/components/replay-dialog";
+import { RunRetirementNotes } from "@/components/retirement-notice";
 import { RejudgeDialog, RetryCasesButton } from "@/components/run-actions";
 import { RunStatusBadge } from "@/components/run-label";
 import { api } from "@/lib/api";
@@ -140,6 +141,7 @@ export default function RunDetailPage() {
       />
 
       <div className="space-y-8">
+        <RunRetirementNotes run={data} />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs fade-up">
           <MetaItem
             label="Test set"

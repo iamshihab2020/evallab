@@ -34,5 +34,5 @@ settings = Settings()
 # (Preview models are avoided on purpose: Groq says they "may be discontinued at
 # short notice".) Changing DEFAULT_MODEL does not touch existing agents — their
 # versions pin the model they were created with, so edit an agent to move it.
+# Retired models and their dates are listed in src/data/retirements.json.
 DEFAULT_MODEL = "openai/gpt-oss-120b"
-RETIRED_MODELS = frozenset({"llama-3.3-70b-versatile", "llama-3.1-8b-instant"})

@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { AgentForm, type AgentFormValues } from "@/components/agent-form";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
+import { AgentRetirementBanner } from "@/components/retirement-notice";
 import { DetailSkeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -125,6 +126,8 @@ export default function AgentDetailPage() {
           />
         }
       />
+
+      <AgentRetirementBanner agentId={data.id} />
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 fade-up">
         {/* Left column: editor + test prompt */}

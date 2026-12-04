@@ -22,7 +22,7 @@ from fastapi import (
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config import DEFAULT_MODEL, RETIRED_MODELS
+from src.config import DEFAULT_MODEL
 from src.db import AsyncSessionLocal, get_db
 from src.deps import verify_api_key
 from src.models import Agent, AgentVersion, ImportedOutput, JudgeRubric, Run, TestCase, TestSet
@@ -34,6 +34,7 @@ from src.services.manifest import (
     agent_provider,
     compute_config_hash,
 )
+from src.services.retirements import format_day, retired_on_groq
 from src.services.runner import execute_imported
 from src.services.snapshots import get_or_create_snapshot
 
@@ -86,9 +87,12 @@ async def import_outputs(
             400, "The baseline and the candidate need different labels, or the runs look alike."
         )
     judge = _clean(judge_model) or DEFAULT_MODEL
-    if judge in RETIRED_MODELS:
+    retired = retired_on_groq(judge)
+    if retired is not None:
         raise HTTPException(
-            400, f"The judge {judge} has been retired by Groq. Pick a current model."
+            400,
+            f"The judge {judge} was retired by Groq on {format_day(retired.retires_on)}. "
+            "Pick a current model.",
         )
 
     # Read one byte past the limit, so an oversized file is caught without

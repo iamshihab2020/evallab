@@ -333,12 +333,29 @@ async def test_a_replay_without_an_endpoint_runs_on_groq() -> None:
     assert keyvault.get(read.id) is None
 
 
-async def test_only_an_imported_run_can_be_replayed() -> None:
+async def test_a_run_evallab_called_can_be_replayed_on_its_frozen_cases() -> None:
+    # The retirement watch replays an agent's latest run against the replacement,
+    # and that run is often one EvalLab called itself.
     source = _imported_source()
     source.origin = "executed"
+    db = _ReplayDb(source)
+    body = _replay_body(None)
+    body.model = "openai/gpt-oss-20b"
+    read = await replay_run(source.id, body, BackgroundTasks(), db)  # type: ignore[arg-type]
+    [run] = [o for o in db.added if isinstance(o, models.Run)]
+    assert read.id == run.id
+    assert run.test_set_snapshot_id == source.test_set_snapshot_id
+    assert run.judge_model == source.judge_model
+
+
+async def test_a_replay_on_a_retired_groq_model_is_refused() -> None:
+    source = _imported_source()
+    body = _replay_body(None)
+    body.model = "llama-3.3-70b-versatile"
     with pytest.raises(HTTPException) as exc:
-        await replay_run(source.id, _replay_body(None), BackgroundTasks(), _ReplayDb(source))  # type: ignore[arg-type]
+        await replay_run(source.id, body, BackgroundTasks(), _ReplayDb(source))  # type: ignore[arg-type]
     assert exc.value.status_code == 400
+    assert "retired on 16 Aug 2026" in exc.value.detail
 
 
 async def test_a_refused_address_creates_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
