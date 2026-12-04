@@ -61,6 +61,7 @@ class _FakeTestSet:
     def __init__(self, n: int) -> None:
         self.cases = [_FakeCase(i) for i in range(n)]
         self.domain_context: str | None = None
+        self.output_schema: dict[str, Any] | None = None
 
 
 class _FakeSession:
@@ -172,6 +173,10 @@ async def test_runner_happy_path_marks_completed() -> None:
     for cr in sess.added_case_results:
         assert cr.get("judge_score") == 4
         assert cr.get("error") is None
+        # Checks are stored with the output: 5 tokens of a 100-token limit.
+        assert cr["checks"]["chars"] == len("ok-output")
+        assert cr["checks"]["tokens"] == 5
+        assert cr["checks"]["cut_off"] is False
 
 
 @pytest.mark.asyncio
@@ -415,8 +420,12 @@ async def test_rejudge_scores_stored_outputs_without_calling_the_agent() -> None
     scored = by_case[cases[0].id]
     assert scored["agent_output"] == "stored answer 0"
     assert scored["judge_score"] == 3
-    # Agent tokens were not spent by this run, so none are recorded.
+    # Agent tokens were not spent by this run, so none are recorded, and
+    # whether the output was cut off is unknown, not "no".
     assert scored.get("agent_input_tokens") is None
+    assert scored["checks"]["words"] == 3
+    assert scored["checks"]["tokens"] is None
+    assert scored["checks"]["cut_off"] is None
     assert "no agent output" in by_case[cases[2].id]["error"]
 
 

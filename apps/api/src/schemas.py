@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,6 +47,9 @@ class TestSetUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     domain_context: str | None = None
+    # A JSON schema the outputs are checked against (services/checks.py). Sent
+    # as null, it is removed; left out, it is kept.
+    output_schema: dict[str, Any] | None = None
 
 
 class TestSetRead(BaseModel):
@@ -59,6 +62,7 @@ class TestSetRead(BaseModel):
     name: str
     description: str | None
     domain_context: str | None
+    output_schema: dict[str, Any] | None = None
     case_count: int
     created_at: datetime
     updated_at: datetime
@@ -479,6 +483,9 @@ class CaseResultRead(BaseModel):
     dim_tone: int | None = None
     dim_safety: int | None = None
     error: str | None
+    # Values measured without a model (services/checks.py); null on rows written
+    # before checks existed, which are computed on read where they are needed.
+    checks: dict[str, Any] | None = None
     created_at: datetime
     human_score: HumanScoreRead | None = None
 
@@ -671,6 +678,52 @@ class PassFlipTest(BaseModel):
     p_value: float
     alpha: float
     verdict: Literal["likely_real", "inconclusive", "no_flips"]
+
+
+class DriftRow(BaseModel):
+    """One check compared across two runs (services/drift.py)."""
+
+    check: Literal[
+        "chars",
+        "words",
+        "tokens",
+        "has_table",
+        "has_heading",
+        "has_list",
+        "has_code_block",
+        "json_valid",
+        "schema_valid",
+        "refusal",
+        "tool_call",
+        "cut_off",
+        "tool_call_changed",
+    ]
+    # number: a mean, in characters, words or tokens. rate: a percentage.
+    kind: Literal["number", "rate"]
+    baseline: float
+    candidate: float
+    # Candidate minus baseline: points for rates, units for numbers.
+    difference: float
+    ci_low: float | None
+    ci_high: float | None
+    flagged: bool
+    n: int
+    case_ids_changed: list[UUID]
+
+
+class DriftReport(BaseModel):
+    """How the two runs' outputs differ in behaviour, case by case. No judge involved."""
+
+    baseline_run_id: UUID
+    candidate_run_id: UUID
+    # Cases with an output in both runs.
+    paired_cases: int
+    checks_version: int
+    has_schema: bool
+    level: float
+    resamples: int
+    seed: int
+    rows: list[DriftRow]
 
 
 class RunCompare(BaseModel):

@@ -236,7 +236,7 @@ class _JudgeDb:
         if model is models.JudgeRubric:
             return SimpleNamespace(system_template="rubric __DOMAIN_CONTEXT_BLOCK__")
         if model is models.TestSet:
-            return SimpleNamespace(domain_context="live context, edited later")
+            return SimpleNamespace(domain_context="live context, edited later", output_schema=None)
         if model is models.TestSetSnapshot:
             return self.snapshot
         return None

@@ -26,6 +26,9 @@ class TestSet(Base):
     name: Mapped[str] = mapped_column(nullable=False)
     description: Mapped[str | None] = mapped_column(nullable=True)
     domain_context: Mapped[str | None] = mapped_column(nullable=True)
+    # A JSON schema every output is checked against (services/checks.py); only a
+    # small subset of keywords is accepted.
+    output_schema: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         TS_TZ, nullable=False, server_default=func.now(), onupdate=func.now()
@@ -309,6 +312,9 @@ class CaseResult(Base):
     dim_tone: Mapped[int | None] = mapped_column(nullable=True)
     dim_safety: Mapped[int | None] = mapped_column(nullable=True)
     error: Mapped[str | None] = mapped_column(nullable=True)
+    # Values measured without a model (services/checks.py). A cache: computed
+    # again from the output on read when missing or out of date.
+    checks: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
 
     test_case: Mapped["TestCase"] = relationship(lazy="joined")

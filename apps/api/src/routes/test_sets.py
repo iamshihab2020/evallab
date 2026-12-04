@@ -9,6 +9,7 @@ from src.db import get_db
 from src.deps import verify_api_key
 from src.models import Run, TestCase, TestSet
 from src.schemas import TestCaseRead, TestSetCreate, TestSetDetail, TestSetRead, TestSetUpdate
+from src.services.checks import check_schema
 
 router = APIRouter(
     prefix="/test-sets",
@@ -23,6 +24,7 @@ def _to_read(ts: TestSet, case_count: int) -> TestSetRead:
         name=ts.name,
         description=ts.description,
         domain_context=ts.domain_context,
+        output_schema=ts.output_schema,
         case_count=case_count,
         created_at=ts.created_at,
         updated_at=ts.updated_at,
@@ -69,6 +71,7 @@ async def get_test_set(test_set_id: UUID, db: AsyncSession = Depends(get_db)) ->
         name=ts.name,
         description=ts.description,
         domain_context=ts.domain_context,
+        output_schema=ts.output_schema,
         case_count=len(ts.cases),
         created_at=ts.created_at,
         updated_at=ts.updated_at,
@@ -91,6 +94,14 @@ async def update_test_set(
         ts.description = body.description
     if body.domain_context is not None:
         ts.domain_context = body.domain_context
+    # Set only when sent: null removes the schema, leaving it out keeps it.
+    if "output_schema" in body.model_fields_set:
+        if body.output_schema is not None:
+            try:
+                check_schema(body.output_schema)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=f"Output schema: {e}") from e
+        ts.output_schema = body.output_schema
     await db.commit()
     await db.refresh(ts)
     count = await db.scalar(

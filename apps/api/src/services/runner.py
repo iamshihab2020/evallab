@@ -19,6 +19,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -37,6 +38,7 @@ from src.models import (
     TestSetSnapshot,
 )
 
+from .checks import compute_checks
 from .judge import judge_response
 from .llm import call_llm
 
@@ -56,6 +58,22 @@ class _JudgeSetup:
 
 def _error_text(exc: Exception) -> str:
     return f"{type(exc).__name__}: {str(exc)[:500]}"
+
+
+def _checks(
+    output: str,
+    *,
+    tokens: int | None,
+    max_tokens: int | None,
+    schema: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """The output's checks, stored with it. A bug here must never fail a case:
+    the value is a cache, computed again on read when missing."""
+    try:
+        return compute_checks(output, tokens=tokens, max_tokens=max_tokens, schema=schema)
+    except Exception:
+        logger.exception("checks failed on one output")
+        return None
 
 
 @dataclass(frozen=True)
@@ -280,6 +298,7 @@ async def execute_run(
             agent_model = version.model
             agent_temp = version.temperature
             agent_max_tokens = version.max_tokens
+            output_schema = test_set.output_schema
             payloads = texts
 
         async def process(case_id: UUID) -> tuple[dict[str, object], str | None]:
@@ -304,6 +323,12 @@ async def execute_run(
                 agent_latency_ms=agent_latency,
                 agent_input_tokens=agent_usage["prompt_tokens"],
                 agent_output_tokens=agent_usage["completion_tokens"],
+                checks=_checks(
+                    agent_output,
+                    tokens=agent_usage["completion_tokens"],
+                    max_tokens=agent_max_tokens,
+                    schema=output_schema,
+                ),
             )
             try:
                 await _judge_into(
@@ -408,6 +433,7 @@ async def _judge_stored(
                     frozen.domain_context if frozen is not None else test_set.domain_context
                 ),
             )
+            output_schema = test_set.output_schema
 
         async def process(case_id: UUID) -> tuple[dict[str, object], str | None]:
             out = outputs[case_id]
@@ -422,6 +448,10 @@ async def _judge_stored(
             }
             if out.agent_output is None:
                 return result_kwargs, "There is no agent output to score for this case."
+            # No token count here (no agent was called), so cut-off is unknown.
+            result_kwargs["checks"] = _checks(
+                out.agent_output, tokens=None, max_tokens=None, schema=output_schema
+            )
             try:
                 await _judge_into(
                     setup,
