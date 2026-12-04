@@ -12,80 +12,11 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { downloadFile } from "@/lib/download";
-import type { Swap, SwapFlipCase, SwapVerification } from "@/lib/types";
+import type { Swap, SwapVerification } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-/** Cases whose pass/fail changed, the ones the candidate lost first. */
-export function FlipList({ cases }: { cases: SwapFlipCase[] }) {
-  if (cases.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No case changed between pass and fail.
-      </p>
-    );
-  }
-  return (
-    <div className="space-y-6">
-      <FlipGroup
-        title="Passed before, failed now"
-        cases={cases.filter((c) => c.outcome === "to_fail")}
-      />
-      <FlipGroup
-        title="Failed before, passed now"
-        cases={cases.filter((c) => c.outcome === "to_pass")}
-      />
-    </div>
-  );
-}
-
-function FlipGroup({ title, cases }: { title: string; cases: SwapFlipCase[] }) {
-  return (
-    <div className="space-y-2">
-      <p className="text-sm font-medium">
-        {title}{" "}
-        <span className="font-mono tabular-nums text-muted-foreground">
-          {cases.length}
-        </span>
-      </p>
-      {cases.length === 0 ? (
-        <p className="text-sm text-muted-foreground">None.</p>
-      ) : (
-        <ol className="divide-y divide-border rounded-md border border-border">
-          {cases.map((c) => (
-            <li key={c.case_id} className="flex gap-4 p-3 break-inside-avoid">
-              <span className="w-10 shrink-0 pt-0.5 font-mono text-xs tabular-nums text-muted-foreground">
-                #{c.position ?? "?"}
-              </span>
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm print:line-clamp-none">
-                  {c.input ?? "This case's text is not in the frozen copy."}
-                </p>
-                {c.category && (
-                  <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                    {c.category}
-                  </Badge>
-                )}
-              </div>
-              <span className="shrink-0 font-mono text-sm tabular-nums">
-                <span className="sr-only">Score </span>
-                {c.baseline_score ?? "–"}
-                <span aria-hidden className="mx-1 text-muted-foreground">
-                  →
-                </span>
-                <span className="sr-only"> then </span>
-                {c.candidate_score ?? "–"}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  );
-}
 
 const PART_LABEL: Record<string, string> = {
   cases: "case scores",

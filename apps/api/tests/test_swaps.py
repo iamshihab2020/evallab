@@ -67,6 +67,7 @@ class _SwapDb:
         *,
         versions: Sequence[Any] = (),
         backfilled: bool = False,
+        categories: Sequence[str | None] | None = None,
     ) -> None:
         self.runs = {r.id: r for r in runs}
         self.results = results
@@ -76,7 +77,12 @@ class _SwapDb:
             content_hash="c" * 64,
             backfilled=backfilled,
             cases=[
-                {"id": str(c), "position": i, "input": f"question {i}", "category": "billing"}
+                {
+                    "id": str(c),
+                    "position": i,
+                    "input": f"question {i}",
+                    "category": "billing" if categories is None else categories[i],
+                }
                 for i, c in enumerate(case_ids)
             ],
         )
@@ -462,6 +468,43 @@ async def test_one_swap_lists_its_flipped_cases_failures_first() -> None:
     first = read.flip_cases[0]
     assert (first.baseline_score, first.candidate_score) == (4, 2)
     assert first.input == "question 0" and first.category == "billing"
+
+
+@pytest.mark.asyncio
+async def test_a_swap_is_split_by_the_frozen_categories() -> None:
+    a, b, versions = _pair()
+    cases, results = _thirty_two(a, b)
+    # Positions 0-4 flip (3 to fail, 2 to pass); 5-29 go from 5 to 4, which is
+    # no flip; 30 errored and 31 is in the baseline only, so neither is in a slice.
+    categories = ["billing"] * 12 + ["Refunds"] * 10 + [None] * 10
+    db = _SwapDb([a, b], results, cases, versions=versions, categories=categories)
+    # The live cases say something else now; the swap reads the frozen copy only.
+    for r in results:
+        r.test_case = SimpleNamespace(category="edited later")
+    created = await create_swap(_body(a, b), db)  # type: ignore[arg-type]
+
+    slices = created.result.slices
+    assert slices is not None
+    assert [(s.name, s.paired_cases, s.to_fail, s.to_pass, s.too_small) for s in slices] == [
+        ("billing", 12, 3, 2, False),
+        ("Refunds", 10, 0, 0, False),
+        (None, 8, 0, 0, True),
+    ]
+    assert slices[0].difference_pp == pytest.approx(-100 / 12)
+    assert slices[2].ci_low_pp is None
+    assert sum(s.paired_cases for s in slices) == created.result.paired_cases
+
+    read = await get_swap(created.id, db)  # type: ignore[arg-type]
+    assert {f.slice for f in read.flip_cases} == {"billing"}
+
+
+@pytest.mark.asyncio
+async def test_a_swap_made_before_slices_still_reads() -> None:
+    db, swap, _ = await _created()
+    swap.result = {k: v for k, v in swap.result.items() if k != "slices"}
+    read = await get_swap(swap.id, db)  # type: ignore[arg-type]
+    assert read.result.slices is None
+    assert len(read.flip_cases) == 5
 
 
 # --- export ----------------------------------------------------------------------

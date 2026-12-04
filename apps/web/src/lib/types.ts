@@ -150,6 +150,26 @@ export type SwapResult = {
   cases: SwapCase[];
   // How small a tolerance these cases could confirm; null with no paired case.
   planner: SwapPlan | null;
+  // The paired cases split by category (slices.py); null on a swap made
+  // before slices existed. Optional for the same reason.
+  slices?: SwapSlice[] | null;
+};
+
+/** One category's share of a swap. Never a verdict of its own. */
+export type SwapSlice = {
+  // The category as first spelled in the frozen cases; null for no category.
+  name: string | null;
+  paired_cases: number;
+  to_fail: number;
+  to_pass: number;
+  baseline_pass_rate: number;
+  candidate_pass_rate: number;
+  difference_pp: number;
+  // At the swap's level; null when the slice is too small to judge.
+  ci_low_pp: number | null;
+  ci_high_pp: number | null;
+  zero_count_guard: boolean;
+  too_small: boolean;
 };
 
 /**
@@ -217,6 +237,8 @@ export type SwapFlipCase = {
   candidate_score: number | null;
   input: string | null;
   category: string | null;
+  // The slice it is counted in; null for no category.
+  slice?: string | null;
 };
 
 export type SwapVerification = {

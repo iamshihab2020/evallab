@@ -91,6 +91,27 @@ def _mean(values: Sequence[int]) -> float:
     return sum(values) / len(values)
 
 
+def interval(diffs: Sequence[int], *, alpha: float) -> tuple[float | None, float | None, bool]:
+    """The difference's interval as fractions, and whether the guard was used.
+
+    ``diffs`` holds one -1, 0 or 1 per paired case. Below MIN_PAIRED_CASES there
+    is no interval: (None, None, False). Used for the whole swap and, in
+    services/slices.py, for each category on its own.
+    """
+    n = len(diffs)
+    if n < MIN_PAIRED_CASES:
+        return None, None, False
+    bounds = percentile_bootstrap(
+        diffs, _mean, level=1 - alpha, resamples=RESAMPLES, seed=BOOTSTRAP_SEED
+    )
+    if bounds is None:
+        return None, None, False
+    low, high = bounds
+    if -1 in diffs:
+        return low, high, False
+    return min(low, -zero_event_upper_bound(n, alpha)), high, True
+
+
 def decide(
     pairs: Sequence[tuple[bool, bool]],
     *,
@@ -113,18 +134,7 @@ def decide(
     sign = pass_flip_test(pairs)
     tolerance = tolerance_pp / 100
 
-    low: float | None = None
-    high: float | None = None
-    guard = False
-    if n >= MIN_PAIRED_CASES:
-        bounds = percentile_bootstrap(
-            diffs, _mean, level=1 - alpha, resamples=RESAMPLES, seed=BOOTSTRAP_SEED
-        )
-        if bounds is not None:
-            low, high = bounds
-            if to_fail == 0:
-                guard = True
-                low = min(low, -zero_event_upper_bound(n, alpha))
+    low, high, guard = interval(diffs, alpha=alpha)
 
     verdict: Verdict
     reason: Reason

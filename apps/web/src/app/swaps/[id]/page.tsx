@@ -11,7 +11,8 @@ import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
 import { DetailSkeleton } from "@/components/skeleton";
 import { PlannerNote } from "@/components/swap-planner";
-import { FlipList, ReportProof } from "@/components/swap-report";
+import { ReportProof } from "@/components/swap-report";
+import { WhereItChanged } from "@/components/swap-slices";
 import {
   IntervalBar,
   SwapVerdictBadge,
@@ -156,24 +157,7 @@ export default function SwapPage() {
 
       {r.planner && <PlannerNote plan={r.planner} />}
 
-      <section className="rounded-lg border border-border bg-card p-6 space-y-4 fade-up">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <p className="eyebrow">
-            Cases that changed{" "}
-            <span className="font-mono tabular-nums">
-              {r.flips.to_fail + r.flips.to_pass}
-            </span>
-          </p>
-          <Button asChild variant="ghost" size="sm" className="print:hidden">
-            <Link
-              href={`/compare?a=${data.baseline_run_id}&b=${data.candidate_run_id}`}
-            >
-              Open case by case in Compare
-            </Link>
-          </Button>
-        </div>
-        <FlipList cases={data.flip_cases} />
-      </section>
+      <WhereItChanged swap={data} />
 
       <section className="rounded-lg border border-border bg-card p-6 space-y-4 fade-up break-inside-avoid">
         <p className="eyebrow">What was compared</p>
