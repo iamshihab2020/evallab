@@ -58,6 +58,7 @@ evallab/
 │   │   │   │   ├── snapshots.py    # Frozen copies of a test set's cases
 │   │   │   │   ├── swap_verdict.py # Safe / not safe / not enough data
 │   │   │   │   ├── swap_report.py  # A swap's report: canonical JSON, hash, verify
+│   │   │   │   ├── planner.py      # Paired cases a tolerance needs
 │   │   │   │   └── exporter.py     # Markdown export of a run
 │   │   │   └── seeds/              # Demo datasets (idempotent loaders)
 │   │   │       ├── sms_support_v1.py  code_review_v1.py
@@ -147,7 +148,9 @@ evallab/
 - `swaps` — create, list, read and delete swaps. Creating one decides it once and
   stores the result with its `report_hash`; the runs it pins cannot be deleted or
   retried. `/{id}/export?format=json` sends the hashed bytes, `/{id}/verify`
-  rebuilds the result from stored scores and compares.
+  rebuilds the result from stored scores and compares. `GET /plan` says, before
+  a swap, how many paired cases a tolerance needs, measuring the agreement from
+  two runs when both are given.
 - `calibration` — set/delete a human score, `GET /runs/{id}/calibration` (κ + matrix).
 - `usage` — `GET /today`: token/cost spend vs Groq's daily quota.
 - `seeds` — manually (re)load demo datasets.
@@ -187,6 +190,10 @@ evallab/
 - **`swap_report.py`** — Builds a swap's result from stored data (every case's
   scores, the pinned runs and snapshot), hashes its canonical JSON, and verifies
   a stored report by rebuilding it.
+- **`planner.py`** — How many paired cases a tolerance needs for an equally good
+  candidate to come out safe 8 times in 10, and the smallest tolerance a number
+  of cases can confirm. Matches the verdict's own rules (its minimum case count
+  and zero-failure bound); a measured agreement carries a Wilson interval.
 - **`pricing.py`** — Per-model token→USD rates (Groq pricing; unknown models → $0).
 - **`exporter.py`** — Renders a completed run as Markdown.
 
@@ -209,6 +216,8 @@ re-hash that pins every run to its cases, and swaps).
   non-2xx.
 - **`lib/owner-key.ts`** / **`lib/use-access.ts`** — The owner key in
   `sessionStorage`, and a hook that says whether the app is read-only.
+- **`lib/use-debounced.ts`** — A value once it has stopped changing; keeps
+  typed inputs from firing a request per keystroke.
 - **`lib/types.ts`** — TypeScript mirrors of the backend Pydantic schemas.
 - **`components/ui/`** — shadcn/ui primitives (button, table, dialog, select,
   slider, tooltip, …). The Radix-based ones import from
@@ -223,6 +232,9 @@ re-hash that pins every run to its cases, and swaps).
   **`quota-meter.tsx`** (daily Groq spend pill), `nav.tsx`, `agent-form.tsx`,
   `featured-comparison.tsx`, `tour.tsx`, and
   **`landing/sign-test-demo.tsx`** (the interactive sign test on the home page).
+  Swaps use `swap-verdict.tsx` (badge, sentence, interval bar),
+  `swap-report.tsx` (flip list, hash, download and verify) and
+  `swap-planner.tsx` (the case planner on the form and its note on the report).
 - **Design tokens** live in `app/globals.css`: colours for both themes, the
   `--better` / `--worse` pair every delta reads, and the `.eyebrow`,
   `.font-display`, `.fade-up` and `.skeleton` utilities. Fonts (IBM Plex Sans,

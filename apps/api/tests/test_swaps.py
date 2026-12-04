@@ -1,4 +1,5 @@
-"""Swap routes: refusals, the stored result and its hash, export, verify, pinned runs."""
+"""Swap routes: refusals, the stored result and its hash, the planner, export, verify,
+pinned runs."""
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from fastapi import BackgroundTasks, HTTPException
 
 from src import models
 from src.routes.runs import delete_run, retry_run_cases
-from src.routes.swaps import create_swap, export_swap, get_swap, verify_swap
+from src.routes.swaps import create_swap, export_swap, get_swap, plan_swap, verify_swap
 from src.schemas import SwapCreate
 from src.services import swap_report
 
@@ -153,6 +154,99 @@ def _thirty_two(a: Any, b: Any) -> tuple[list[UUID], list[Any]]:
 def _pair() -> tuple[SimpleNamespace, SimpleNamespace, list[SimpleNamespace]]:
     va, vb = _version(model="gpt-4o"), _version(model="gpt-5.1")
     return _run(va), _run(vb), [va, vb]
+
+
+# --- the planner ----------------------------------------------------------------
+
+
+async def _plan(db: Any, **changes: Any) -> Any:
+    """Call the route as FastAPI would, with its defaults filled in."""
+    args: dict[str, Any] = {
+        "tolerance_pp": 5.0,
+        "alpha": 0.05,
+        "agreement": 0.85,
+        "cases": None,
+        "baseline_run_id": None,
+        "candidate_run_id": None,
+    }
+    args.update(changes)
+    return await plan_swap(**args, db=db)
+
+
+@pytest.mark.asyncio
+async def test_plan_with_an_assumed_agreement() -> None:
+    plan = await _plan(_SwapDb([], [], []))
+    assert plan.agreement_source == "assumed"
+    assert plan.cases_needed == 471
+    assert plan.cases is None and plan.enough is None
+    assert plan.smallest_tolerance_pp is None
+
+    with_cases = await _plan(_SwapDb([], [], []), cases=30)
+    assert with_cases.enough is False
+    assert with_cases.smallest_tolerance_pp == pytest.approx(19.81, abs=0.01)
+    assert (await _plan(_SwapDb([], [], []), cases=500)).enough is True
+
+
+@pytest.mark.asyncio
+async def test_plan_measures_agreement_from_two_runs() -> None:
+    a, b, versions = _pair()
+    cases, results = _thirty_two(a, b)
+    db = _SwapDb([a, b], results, cases, versions=versions)
+
+    plan = await _plan(db, agreement=0.5, cases=7, baseline_run_id=a.id, candidate_run_id=b.id)
+
+    # 30 paired cases, 5 flipped: the measured values replace the ones given.
+    assert plan.agreement_source == "measured"
+    assert plan.agreement == pytest.approx(25 / 30)
+    assert plan.cases == 30
+    assert plan.cases_needed == 524
+    assert plan.agreement_low < plan.agreement < plan.agreement_high
+    assert plan.enough is False
+
+
+@pytest.mark.asyncio
+async def test_plan_does_not_measure_runs_on_different_cases() -> None:
+    a, b = _run(), _run(test_set_snapshot_id=uuid4())
+    plan = await _plan(_SwapDb([a, b], [], []), baseline_run_id=a.id, candidate_run_id=b.id)
+    assert plan.agreement_source == "assumed"
+    assert plan.agreement == 0.85
+
+
+@pytest.mark.asyncio
+async def test_plan_refuses_one_run_and_a_missing_run() -> None:
+    a = _run()
+    with pytest.raises(HTTPException) as one:
+        await _plan(_SwapDb([a], [], []), baseline_run_id=a.id)
+    assert one.value.status_code == 400
+    with pytest.raises(HTTPException) as missing:
+        await _plan(_SwapDb([a], [], []), baseline_run_id=a.id, candidate_run_id=uuid4())
+    assert missing.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_stored_swap_says_how_small_a_tolerance_its_cases_could_confirm() -> None:
+    a, b, versions = _pair()
+    cases, results = _thirty_two(a, b)
+    db = _SwapDb([a, b], results, cases, versions=versions)
+    await create_swap(_body(a, b, tolerance_pp=5), db)  # type: ignore[arg-type]
+
+    planner = db.added[0].result["planner"]
+    assert planner["agreement_source"] == "measured"
+    assert planner["cases"] == 30
+    assert planner["agreement"] == pytest.approx(25 / 30, abs=1e-6)
+    assert planner["cases_needed"] == 524
+    assert planner["enough"] is False
+    # 2.802 * sqrt((5/30) / 30) = 0.2088
+    assert planner["smallest_tolerance_pp"] == pytest.approx(20.88, abs=0.01)
+    assert planner["smallest_tolerance_low_pp"] < 20.88 < planner["smallest_tolerance_high_pp"]
+
+
+@pytest.mark.asyncio
+async def test_a_swap_with_no_paired_case_has_no_planner() -> None:
+    a, b, versions = _pair()
+    db = _SwapDb([a, b], [], [], versions=versions)
+    await create_swap(_body(a, b), db)  # type: ignore[arg-type]
+    assert db.added[0].result["planner"] is None
 
 
 # --- refusals -----------------------------------------------------------------

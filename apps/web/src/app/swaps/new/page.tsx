@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
 import { groupByTestSet, isPickable, RunPicker } from "@/components/run-picker";
+import { PlannerBox } from "@/components/swap-planner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -218,6 +219,12 @@ function NewSwapForm() {
             />
           </div>
         </div>
+
+        <PlannerBox
+          tolerancePp={toleranceError ? null : tolerancePp}
+          baseline={baseline}
+          candidate={candidate}
+        />
 
         <div className="flex items-center gap-2 pt-2">
           <Button
