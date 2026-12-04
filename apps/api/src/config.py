@@ -6,7 +6,11 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = ""
     GROQ_API_KEY: str = ""
+    # The owner key. Empty means no auth at all (local dev).
     EVALLAB_API_KEY: str = ""
+    # When true, read-only requests need no key and every write still needs the
+    # owner key. This is the hosted demo: visitors look, only the owner changes.
+    EVALLAB_PUBLIC_READ: bool = False
     # Matches the frontend dev server port in apps/web/package.json.
     CORS_ORIGINS: str = "http://localhost:3030"
 

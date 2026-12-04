@@ -246,13 +246,7 @@ function TestPromptTool({ agentId }: { agentId: string }) {
         body: JSON.stringify({ agent_id: agentId, input: text }),
       }),
     onSuccess: (r) => setResult(r),
-    onError: (e) => {
-      if (e instanceof ApiError && e.status === 401) {
-        toast.error("Set NEXT_PUBLIC_API_KEY in apps/web/.env.local");
-      } else {
-        toast.error(e.message);
-      }
-    },
+    onError: (e) => toast.error(e.message),
   });
 
   return (

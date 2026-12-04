@@ -437,14 +437,14 @@ typst compile docs/report/report.typ
 
 ### Quick env-var reference
 
-| Var                        | Where | Required  | Notes                                                    |
-| -------------------------- | ----- | --------- | -------------------------------------------------------- |
-| `DATABASE_URL`             | api   | yes       | Must use the `postgresql+asyncpg://` scheme              |
-| `GROQ_API_KEY`             | api   | yes       | From <https://console.groq.com>                          |
-| `EVALLAB_API_KEY`          | api   | prod only | When set, every request must carry `X-API-Key`           |
-| `CORS_ORIGINS`             | api   | yes       | Comma-separated; include `http://localhost:3030` for dev |
-| `NEXT_PUBLIC_API_BASE_URL` | web   | yes       | Backend URL (`http://localhost:8080` locally)            |
-| `NEXT_PUBLIC_API_KEY`      | web   | prod only | Must equal `EVALLAB_API_KEY`                             |
+| Var                        | Where | Required  | Notes                                                      |
+| -------------------------- | ----- | --------- | ---------------------------------------------------------- |
+| `DATABASE_URL`             | api   | yes       | Must use the `postgresql+asyncpg://` scheme                |
+| `GROQ_API_KEY`             | api   | yes       | From <https://console.groq.com>                            |
+| `EVALLAB_API_KEY`          | api   | prod only | The owner key. When set, requests must carry `X-API-Key`   |
+| `EVALLAB_PUBLIC_READ`      | api   | no        | `true`: reads need no key, every write needs the owner key |
+| `CORS_ORIGINS`             | api   | yes       | Comma-separated; include `http://localhost:3030` for dev   |
+| `NEXT_PUBLIC_API_BASE_URL` | web   | yes       | Backend URL (`http://localhost:8080` locally)              |
 
 ---
 
@@ -468,7 +468,8 @@ The repo ships with [`render.yaml`](./render.yaml) so the deploy is reproducible
 3. Render will prompt for the four secret env vars. Paste:
    - `DATABASE_URL`: the Neon string with the `postgresql+asyncpg://` scheme
    - `GROQ_API_KEY`: your Groq key
-   - `EVALLAB_API_KEY`: a long random string (e.g. `openssl rand -hex 32`)
+   - `EVALLAB_API_KEY`: a long random string (e.g. `openssl rand -hex 32`). This is the owner key.
+   - `EVALLAB_PUBLIC_READ`: `true`, so the demo is readable without the key
    - `CORS_ORIGINS`: a placeholder for now, e.g. `http://localhost:3030`. The Vercel URL is added in step 4.
 4. Render builds, runs `alembic upgrade head`, then starts uvicorn. The lifespan hook auto-seeds the three demo datasets on first boot.
 
@@ -478,9 +479,11 @@ The `healthCheckPath: /api/v1/health` line in `render.yaml` lets Render check th
 
 1. <https://vercel.com> → **New Project** → import the GitHub repo.
 2. Set the **Root Directory** to `apps/web`. Next.js is auto-detected; keep the default build/install commands.
-3. Add the two env vars:
+3. Add one env var:
    - `NEXT_PUBLIC_API_BASE_URL`: your Render service URL (e.g. `https://evallab-api.onrender.com`)
-   - `NEXT_PUBLIC_API_KEY`: the same value you gave Render's `EVALLAB_API_KEY`
+
+   Do not add the API key here. Every `NEXT_PUBLIC_*` value is shipped in the browser bundle. With `EVALLAB_PUBLIC_READ=true` on Render, visitors can browse without a key, and you sign in with the key from the "Owner sign-in" button in the nav.
+
 4. Deploy. Vercel gives you a `*.vercel.app` URL.
 
 ### 4. Tie it back together

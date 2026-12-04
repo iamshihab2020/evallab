@@ -58,7 +58,7 @@ That's the whole product. No auth, no users, no multi-tenant. One person uses it
 | Forms            | React Hook Form + Zod                                              |
 | Icons            | Lucide React                                                       |
 
-**Auth model:** No user accounts. If `EVALLAB_API_KEY` env var is set on the backend, every request must send `X-API-Key: <key>` header. If unset, no auth check (local dev). Frontend reads the key from `NEXT_PUBLIC_API_KEY` and includes it in every API call.
+**Auth model:** No user accounts. If `EVALLAB_API_KEY` env var is set on the backend, every request must send `X-API-Key: <key>` header. If unset, no auth check (local dev). With `EVALLAB_PUBLIC_READ=true`, GET requests need no key and every write still does. The frontend never holds the key in its env (a `NEXT_PUBLIC_*` value is public): the owner types it into the "Owner sign-in" dialog and it is kept in `sessionStorage`.
 
 ---
 
@@ -1184,7 +1184,7 @@ CORS_ORIGINS=http://localhost:3000,https://evallab-web.vercel.app
 ```
 
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
-NEXT_PUBLIC_API_KEY=
+# No API key here: NEXT_PUBLIC_* values are public. See "Auth model".
 
 ```
 
@@ -1211,7 +1211,7 @@ NEXT_PUBLIC_API_KEY=
 
 - New project → connect GitHub → root `apps/web`
 - `NEXT_PUBLIC_API_BASE_URL` = your Render URL
-- `NEXT_PUBLIC_API_KEY` = same as `EVALLAB_API_KEY` on backend
+- No API key on Vercel. Set `EVALLAB_PUBLIC_READ=true` on Render and sign in from the app.
 
 ### Groq
 

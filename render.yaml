@@ -34,6 +34,9 @@ services:
       # paired frontend can hit the API.
       - key: EVALLAB_API_KEY
         sync: false
+      # Public demo: reads need no key, every write needs the owner key above.
+      - key: EVALLAB_PUBLIC_READ
+        value: "true"
       # Comma-separated. Include the Vercel frontend URL plus localhost
       # for any local development that points at this service.
       - key: CORS_ORIGINS
