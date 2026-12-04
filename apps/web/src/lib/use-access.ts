@@ -9,6 +9,8 @@ type Health = {
   status: string;
   auth_required?: boolean;
   public_read?: boolean;
+  custom_endpoints?: boolean;
+  private_endpoints?: boolean;
 };
 
 export type Access = {
@@ -20,6 +22,10 @@ export type Access = {
   signedIn: boolean;
   /** Writes will be refused: a key is required and none is stored. */
   readOnly: boolean;
+  /** A run may call its agent at an OpenAI-compatible address outside Groq. */
+  customEndpoints: boolean;
+  /** That address may be http or private, such as a local Ollama server. */
+  privateEndpoints: boolean;
 };
 
 /** What this visitor may do, from the API's health answer and the stored key. */
@@ -39,5 +45,7 @@ export function useAccess(): Access {
     publicRead: data?.public_read ?? false,
     signedIn,
     readOnly: authRequired && !signedIn,
+    customEndpoints: data?.custom_endpoints ?? false,
+    privateEndpoints: data?.private_endpoints ?? false,
   };
 }

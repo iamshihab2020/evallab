@@ -1,8 +1,11 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from src.config import settings
 from src.deps import check_auth_settings
@@ -37,6 +40,18 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="EvalLab API", version="1.0.0", lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's default 422 echoes each rejected value back as ``input``. A
+    request with an endpoint carries its key, so keep where and why only."""
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(safe_errors(exc))})
+
+
+def safe_errors(exc: RequestValidationError) -> list[dict[str, object]]:
+    return [{k: e[k] for k in ("type", "loc", "msg") if k in e} for e in exc.errors()]
+
 
 app.add_middleware(
     CORSMiddleware,

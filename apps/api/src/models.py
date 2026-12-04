@@ -235,6 +235,11 @@ class Run(Base):
     # The nine-field config hash from before the snapshot joined the hash. Set
     # only on runs that existed when migration 0013 ran.
     config_hash_v1: Mapped[str | None] = mapped_column(nullable=True)
+    # The OpenAI-compatible address the agent was called at, when not Groq:
+    # scheme, host, port and path only (services/endpoints.py). Never the key,
+    # which is held in memory for the run and dropped when it ends. A re-judge
+    # copies its source's, since the outputs it scores came from there.
+    agent_endpoint: Mapped[str | None] = mapped_column(nullable=True)
 
 
 class CompareInsight(Base):

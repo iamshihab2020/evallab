@@ -36,6 +36,7 @@ import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
 import { DetailSkeleton } from "@/components/skeleton";
 import { PassRate } from "@/components/pass-rate";
+import { ReplayDialog } from "@/components/replay-dialog";
 import { RejudgeDialog, RetryCasesButton } from "@/components/run-actions";
 import { RunStatusBadge } from "@/components/run-label";
 import { api } from "@/lib/api";
@@ -108,6 +109,7 @@ export default function RunDetailPage() {
         action={
           <div className="flex flex-wrap items-center gap-2">
             <RetryCasesButton run={data} />
+            <ReplayDialog run={data} />
             <RejudgeDialog run={data} />
             {data.status === "completed" && (
               <Button asChild variant="outline">
@@ -175,6 +177,15 @@ export default function RunDetailPage() {
                     title="These outputs were imported from a file. The model was not called here; only the judge ran."
                   >
                     imported
+                  </Badge>
+                )}
+                {data.agent_endpoint && (
+                  <Badge
+                    variant="outline"
+                    className="font-mono text-[10px] px-1.5 py-0 max-w-full truncate"
+                    title={`The agent was called at ${data.agent_endpoint}, not on Groq. The key was used for the run only.`}
+                  >
+                    via {endpointHost(data.agent_endpoint)}
                   </Badge>
                 )}
               </span>
@@ -545,9 +556,18 @@ function CompletedView({ data }: { data: RunDetail }) {
                   <span
                     title={`${s.tokens_total.toLocaleString()} tok (${s.tokens_in.toLocaleString()} in · ${s.tokens_out.toLocaleString()} out)`}
                   >
-                    {s.estimated_cost_usd > 0
-                      ? `~$${s.estimated_cost_usd.toFixed(4)}`
-                      : `${formatCompact(s.tokens_total)} tok`}
+                    {s.has_unpriced_calls ? (
+                      <>
+                        unknown{" "}
+                        <span className="text-xs text-muted-foreground">
+                          · {formatCompact(s.tokens_total)} tok
+                        </span>
+                      </>
+                    ) : s.estimated_cost_usd > 0 ? (
+                      `~$${s.estimated_cost_usd.toFixed(4)}`
+                    ) : (
+                      `${formatCompact(s.tokens_total)} tok`
+                    )}
                   </span>
                 }
                 mono
@@ -1300,6 +1320,15 @@ function AllResultsTable({
 function extractUserFromPrompt(prompt: string): string {
   const idx = prompt.indexOf("USER:\n");
   return idx >= 0 ? prompt.slice(idx + 6) : prompt;
+}
+
+/** "localhost:11434" from "http://localhost:11434/v1". */
+function endpointHost(address: string): string {
+  try {
+    return new URL(address).host;
+  } catch {
+    return address;
+  }
 }
 
 function formatCompact(n: number): string {

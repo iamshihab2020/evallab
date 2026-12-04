@@ -26,7 +26,7 @@ from typing import Literal
 from uuid import UUID
 
 from src.services.calibration import bootstrap_ci, percentile_bootstrap, weighted_kappa
-from src.services.pricing import estimate_cost
+from src.services.pricing import estimate_cost, is_priced
 from src.services.significance import pass_flip_test
 
 # A case passes at judge_score >= 4, the threshold compute_stats uses.
@@ -261,7 +261,11 @@ def _summarise_rater(
     costs = [
         estimate_cost(rater.model, c.input_tokens, c.output_tokens)
         for c in calls
-        if rater.model and c.input_tokens is not None and c.output_tokens is not None
+        # An unpriced model's cost is unknown, shown as such, not as $0.00.
+        if rater.model
+        and is_priced(rater.model)
+        and c.input_tokens is not None
+        and c.output_tokens is not None
     ]
     return RaterSummary(
         key=rater.key,

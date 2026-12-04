@@ -664,9 +664,11 @@ function RunStatsCard({
           {s.tokens_total > 0 && (
             <div className="text-xs text-muted-foreground font-mono tabular-nums">
               {compactTokens(s.tokens_total)} tok
-              {s.estimated_cost_usd > 0
-                ? ` · ~$${s.estimated_cost_usd.toFixed(4)}`
-                : ""}
+              {s.has_unpriced_calls
+                ? " · cost unknown"
+                : s.estimated_cost_usd > 0
+                  ? ` · ~$${s.estimated_cost_usd.toFixed(4)}`
+                  : ""}
             </div>
           )}
           <div className="space-y-1 pt-2">

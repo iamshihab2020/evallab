@@ -8,7 +8,7 @@ from src.models import CaseResult
 from src.schemas import CategoryStat, RunStats, WorstCase
 
 from .judge import DIMENSIONS
-from .pricing import estimate_cost
+from .pricing import estimate_cost, is_priced
 
 # A scored case passes at this judge score or above.
 PASS_SCORE = 4
@@ -19,7 +19,10 @@ def compute_stats(
     *,
     agent_model: str | None = None,
     judge_model: str | None = None,
+    agent_endpoint: str | None = None,
 ) -> RunStats:
+    """``agent_endpoint`` is the run's custom address, if its agent was called
+    there: those calls are unpriced even when the model name has a Groq rate."""
     results = list(case_results)
     successful = [r for r in results if r.judge_score is not None and r.error is None]
     errored = [r for r in results if r.error is not None]
@@ -34,11 +37,19 @@ def compute_stats(
     judge_out = sum((r.judge_output_tokens or 0) for r in results)
     tokens_in = agent_in + judge_in
     tokens_out = agent_out + judge_out
+    # A side was called here when its token counts were recorded (0 when the
+    # server sent no usage). A re-judge or an import leaves the agent's empty.
+    agent_called = any(r.agent_input_tokens is not None for r in results)
+    judge_called = any(r.judge_input_tokens is not None for r in results)
+    agent_priced = agent_endpoint is None and is_priced(agent_model)
+    judge_priced = is_priced(judge_model)
+    # The priced part only. With has_unpriced_calls set the total is unknown.
     cost = 0.0
-    if agent_model:
+    if agent_priced and agent_model:
         cost += estimate_cost(agent_model, agent_in, agent_out)
-    if judge_model:
+    if judge_priced and judge_model:
         cost += estimate_cost(judge_model, judge_in, judge_out)
+    unpriced = (agent_called and not agent_priced) or (judge_called and not judge_priced)
 
     if not successful:
         return RunStats(
@@ -56,6 +67,7 @@ def compute_stats(
             tokens_out=tokens_out,
             tokens_total=tokens_in + tokens_out,
             estimated_cost_usd=cost,
+            has_unpriced_calls=unpriced,
         )
 
     n = len(successful)
@@ -131,4 +143,5 @@ def compute_stats(
         tokens_out=tokens_out,
         tokens_total=tokens_in + tokens_out,
         estimated_cost_usd=cost,
+        has_unpriced_calls=unpriced,
     )

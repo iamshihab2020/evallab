@@ -14,4 +14,8 @@ async def health() -> dict[str, str | bool]:
         "version": "1.0.0",
         "auth_required": bool(settings.EVALLAB_API_KEY),
         "public_read": settings.EVALLAB_PUBLIC_READ,
+        # Whether a run may call its agent outside Groq, and whether that may
+        # be http or a private address (a model server on the same machine).
+        "custom_endpoints": settings.ALLOW_CUSTOM_ENDPOINTS,
+        "private_endpoints": settings.ALLOW_PRIVATE_ENDPOINTS,
     }

@@ -128,6 +128,7 @@ def export_run_md(run: RunDetail) -> str:
         ("Test set", run.test_set_name),
         ("Agent", run.agent_name),
         ("Judge model", f"`{run.judge_model}`"),
+        *([("Agent endpoint", f"`{run.agent_endpoint}`")] if run.agent_endpoint else []),
         ("Started", _human_dt(run.started_at)),
         ("Completed", _human_dt(run.completed_at)),
         ("Duration", duration),
@@ -138,7 +139,13 @@ def export_run_md(run: RunDetail) -> str:
         config_rows.append(
             ("Tokens", f"{s.tokens_total:,} ({s.tokens_in:,} in · {s.tokens_out:,} out)"),
         )
-        config_rows.append(("Estimated cost", f"~${s.estimated_cost_usd:.4f}"))
+        config_rows.append(
+            (
+                "Estimated cost",
+                # Some calls have no known rate, so the total is unknown.
+                "unknown" if s.has_unpriced_calls else f"~${s.estimated_cost_usd:.4f}",
+            ),
+        )
     lines += [
         "## Configuration",
         "",

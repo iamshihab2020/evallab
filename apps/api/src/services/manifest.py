@@ -24,10 +24,11 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from src.schemas import RunManifest
+from src.services.endpoints import provider_label
 
-# EvalLab is single-provider until D1 lands (v2 Phase 2). The field is in the
-# hashed tuple from day one anyway, holding this constant, so that adding a real
-# `provider` column later does not silently re-hash every existing Groq run.
+# Groq, unless a run called its agent at a custom endpoint (services/endpoints.py,
+# hashed as "custom:<host[:port]>"). The field has been in the hashed tuple from
+# day one, so naming another provider re-hashes no existing Groq run.
 DEFAULT_PROVIDER = "groq"
 # Hashed as the provider of an imported model when the user named none.
 EXTERNAL_PROVIDER = "external"
@@ -38,13 +39,16 @@ class _AgentLike(Protocol):
     provider: str | None
 
 
-def agent_provider(agent: _AgentLike | None) -> str:
+def agent_provider(agent: _AgentLike | None, endpoint: str | None = None) -> str:
     """The provider to record for a run's agent.
 
-    An agent EvalLab calls is on Groq. An external agent (imported outputs) is
-    wherever the user said it was, or plain "external" when they did not say:
-    recording "groq" for a model EvalLab never called would be false.
+    An agent EvalLab calls is on Groq, or at the run's custom ``endpoint``
+    (``runs.agent_endpoint``). An external agent (imported outputs) is wherever
+    the user said it was, or plain "external" when they did not say: recording
+    "groq" for a model EvalLab never called would be false.
     """
+    if endpoint is not None:
+        return provider_label(endpoint)
     if agent is None or agent.kind != "external":
         return DEFAULT_PROVIDER
     return agent.provider or EXTERNAL_PROVIDER

@@ -38,7 +38,9 @@ from src.models import (
     TestSetSnapshot,
 )
 
+from . import endpoints, keyvault
 from .checks import compute_checks
+from .endpoints import Endpoint, EndpointError
 from .judge import judge_response
 from .llm import call_llm
 
@@ -58,6 +60,10 @@ class _JudgeSetup:
 
 def _error_text(exc: Exception) -> str:
     return f"{type(exc).__name__}: {str(exc)[:500]}"
+
+
+def _no_redaction(text: str) -> str:
+    return text
 
 
 def _checks(
@@ -224,12 +230,47 @@ async def _fail(db_factory: SessionFactory, run_id: UUID, message: str) -> None:
         logger.exception("failed to mark run %s as failed", run_id)
 
 
+async def _endpoint_for(run: Run) -> Endpoint | str | None:
+    """The run's custom endpoint from the vault, checked again now; None for
+    Groq; an error message when the key is gone or the address is refused."""
+    if run.agent_endpoint is None:
+        return None
+    endpoint = keyvault.get(run.id)
+    if endpoint is None or endpoint.base_url != run.agent_endpoint:
+        return (
+            f"The key for {run.agent_endpoint} is no longer held: keys are kept in "
+            "memory only, and the server restarted. Retry the run and give the key again."
+        )
+    try:
+        # Again at the start, not only when the request came in: an address
+        # can resolve differently minutes later.
+        await endpoints.validate(endpoint.base_url)
+    except EndpointError as e:
+        return str(e)
+    return endpoint
+
+
 async def execute_run(
     run_id: UUID,
     db_factory: SessionFactory,
     only_case_ids: set[UUID] | None = None,
 ) -> None:
-    """Execute a run end-to-end, or only ``only_case_ids``. Per-case errors don't fail it."""
+    """Execute a run end-to-end, or only ``only_case_ids``. Per-case errors don't fail it.
+
+    A key held for the run is dropped when this returns, however it ends.
+    """
+    try:
+        await _execute_run(run_id, db_factory, only_case_ids)
+    finally:
+        keyvault.drop(run_id)
+
+
+async def _execute_run(
+    run_id: UUID,
+    db_factory: SessionFactory,
+    only_case_ids: set[UUID] | None,
+) -> None:
+    redact = _no_redaction
     try:
         async with db_factory() as db:
             run = await db.get(Run, run_id)
@@ -260,6 +301,17 @@ async def execute_run(
                 run.completed_at = datetime.now(UTC)
                 await db.commit()
                 return
+            endpoint = await _endpoint_for(run)
+            if isinstance(endpoint, str):
+                run.status = "failed"
+                run.error = endpoint
+                run.completed_at = datetime.now(UTC)
+                await db.commit()
+                return
+            if endpoint is not None:
+                # A server may echo the key in an error body, and errors are
+                # stored and logged.
+                redact = endpoint.redact
 
             # Score the frozen copy, not today's rows: a case edited after the
             # run started must not change what the run (or its retry) measures.
@@ -314,9 +366,10 @@ async def execute_run(
                     user=case_input,
                     temperature=agent_temp,
                     max_tokens=agent_max_tokens,
+                    endpoint=endpoint,
                 )
             except Exception as ae:
-                return result_kwargs, _error_text(ae)
+                return result_kwargs, redact(_error_text(ae))
             result_kwargs.update(
                 agent_prompt_sent=f"SYSTEM:\n{agent_system}\n\nUSER:\n{case_input}",
                 agent_output=agent_output,
@@ -352,8 +405,10 @@ async def execute_run(
         )
 
     except Exception as e:
+        # An agent call's errors are caught per case, so an exception here
+        # comes from setup or the database and carries no endpoint reply.
         logger.exception("execute_run %s outer failure", run_id)
-        await _fail(db_factory, run_id, _error_text(e))
+        await _fail(db_factory, run_id, redact(_error_text(e)))
 
 
 @dataclass(frozen=True)

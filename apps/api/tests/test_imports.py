@@ -269,6 +269,7 @@ def _imported_run() -> SimpleNamespace:
         judge_rubric_id=uuid4(),
         test_set_snapshot_id=uuid4(),
         origin="imported",
+        agent_endpoint=None,
         status="pending",
         total_cases=0,
         completed_cases=0,

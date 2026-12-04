@@ -33,7 +33,7 @@ evallab/
 │   │   ├── .env.example           # Backend env template (copy → .env)
 │   │   ├── alembic/
 │   │   │   ├── env.py
-│   │   │   └── versions/          # 15 migrations: 0001_initial … 0015_checks
+│   │   │   └── versions/          # 16 migrations: 0001_initial … 0016_agent_endpoint
 │   │   ├── src/
 │   │   │   ├── main.py            # App entrypoint: routers, CORS, lifespan (auto-seed)
 │   │   │   ├── config.py          # Pydantic Settings (env vars)
@@ -47,7 +47,9 @@ evallab/
 │   │   │   │   ├── imports.py  swaps.py  usage.py  seeds.py  debug.py
 │   │   │   ├── services/          # Business logic (no HTTP concerns)
 │   │   │   │   ├── runner.py       # Orchestrates a full eval run
-│   │   │   │   ├── llm.py          # Groq client: rate limiter + retries
+│   │   │   │   ├── llm.py          # Groq or endpoint client: rate limiters + retries
+│   │   │   │   ├── endpoints.py    # A custom endpoint and the checks on its address
+│   │   │   │   ├── keyvault.py     # Endpoint keys, in memory for one run
 │   │   │   │   ├── judge.py        # LLM-as-judge scoring (4 dimensions)
 │   │   │   │   ├── stats.py        # Aggregate stats over case results
 │   │   │   │   ├── clustering.py   # Group failures into themes (LLM)
@@ -137,17 +139,21 @@ evallab/
 **Routes (`routes/`)** — REST endpoints, one module per resource:
 
 - `health` — `/health` liveness (also the wake-up probe); reports whether a key
-  is required and whether public read is on.
+  is required, whether public read is on, and whether custom endpoints (and
+  private ones) are allowed.
 - `auth` — `POST /auth/check`: 204 when the presented owner key is right.
 - `test_sets` / `test_cases` — CRUD for sets and their cases (incl. bulk add).
   A set can carry an `output_schema`; a keyword outside the supported subset is
   refused when it is saved.
 - `agents` — CRUD + `/{id}/versions` (edits mint a new version).
-- `runs` — **start a run**, list, get detail, `/compare`, `/compare/explain`,
-  `/drift` (how the two runs' outputs differ, no judge),
+- `runs` — **start a run** (optionally calling the agent at an
+  OpenAI-compatible `endpoint`), list, get detail, `/compare`,
+  `/compare/explain`, `/drift` (how the two runs' outputs differ, no judge),
   `/{id}/cluster-failures`, `/{id}/export` (Markdown), `/{id}/retry` (errored
-  or missing cases only), `/{id}/rejudge` (score stored outputs with another
-  judge), delete.
+  or missing cases only; an endpoint run needs its key again),
+  `/{id}/rejudge` (score stored outputs with another judge), `/{id}/replay`
+  (an imported run's inputs through a candidate model, as a new run on the same
+  cases, judge and rubric), delete.
 - `rubrics` — list, read and append judge rubric versions.
 - `studies` — create, list, read and delete judge studies.
 - `imports` — `POST /imports`: a JSONL or CSV file with both models' outputs
@@ -175,7 +181,16 @@ evallab/
   the **`RateLimiter`** (trailing-60s token bucket, **28 RPM**), retries on 429,
   5xx, timeouts and connection errors (jittered exponential backoff, honours
   `Retry-After`, 4 attempts), `call_llm` / `call_llm_json` (JSON mode with
-  parse-retry), and per-call token-usage extraction.
+  parse-retry), and per-call token-usage extraction. Given an `Endpoint`,
+  `call_llm` calls that address instead, under its own limiter (one per address
+  and key), with redirects off and a client that is closed after each call.
+- **`endpoints.py`** — A custom OpenAI-compatible endpoint (`Endpoint`: address,
+  key, requests per minute; the key never in a repr) and the checks on its
+  address: https, no user name, query or fragment, and a host that resolves only
+  to public addresses (`ALLOW_PRIVATE_ENDPOINTS` lifts the last). Hashed as
+  provider `custom:<host[:port]>`.
+- **`keyvault.py`** — Holds an endpoint's key in memory, keyed by run id, until
+  the runner drops it when the run ends. Nothing is stored.
 - **`judge.py`** — LLM-as-judge. Scores a response 1–5 on **accuracy,
   completeness, tone, safety** plus a derived overall, returning structured JSON
   with reasoning. Injects optional domain context.
@@ -220,16 +235,18 @@ evallab/
 - **`drift.py`** — Compares two runs' checks case by case: the paired
   difference with a bootstrap interval, flagged past a size floor (and, for
   yes/no checks, the exact sign test). Descriptive; never touches a verdict.
-- **`pricing.py`** — Per-model token→USD rates (Groq pricing; unknown models → $0).
+- **`pricing.py`** — Per-model token→USD rates (Groq pricing). `is_priced` says
+  whether a call has a known rate; one without (an unknown model, or any call
+  to a custom endpoint) makes a run's cost unknown, never $0.
 - **`exporter.py`** — Renders a completed run as Markdown.
 
-**Migrations (`alembic/versions/`)** — schema evolves across 15 numbered
-migrations, from `0001_initial_schema` through `0015_checks`
+**Migrations (`alembic/versions/`)** — schema evolves across 16 numbered
+migrations, from `0001_initial_schema` through `0016_agent_endpoint`
 (adding AI insights, human scores, agent versions, domain context,
 per-dimension scores and token tracking, judge rubrics, the run config hash,
 re-judge links, studies, one result per case, imports and snapshots, and the
-re-hash that pins every run to its cases, swaps, and output checks with a
-test set's output schema).
+re-hash that pins every run to its cases, swaps, output checks with a
+test set's output schema, and the address a run's agent was called at).
 
 ### Frontend (Next.js 16 — `apps/web/src`)
 
@@ -266,7 +283,9 @@ test set's output schema).
   Compare shows `drift-table.tsx` (behaviour drift between the two runs).
   `case-compare-dialog.tsx` is the side-by-side case view both use.
   `judge-trust.tsx` holds the swap page's "Judge trust" card and the
-  "Verdict withheld" state of its verdict.
+  "Verdict withheld" state of its verdict. `endpoint-fields.tsx` is the base
+  URL, key and requests-per-minute fields a run, a replay and a retry share;
+  `replay-dialog.tsx` replays an imported run against a candidate.
 - **Design tokens** live in `app/globals.css`: colours for both themes, the
   `--better` / `--worse` pair every delta reads, and the `.eyebrow`,
   `.font-display`, `.fade-up` and `.skeleton` utilities. Fonts (IBM Plex Sans,

@@ -370,6 +370,9 @@ export type Run = {
   // outputs were scored again, or they were imported from a file.
   origin: RunOrigin;
   test_set_snapshot_id: string | null;
+  // The OpenAI-compatible address the agent was called at, when not Groq.
+  // Never the key, which was held for the run only.
+  agent_endpoint: string | null;
 };
 
 export type RunOrigin = "executed" | "rejudged" | "imported";
@@ -398,6 +401,7 @@ export type RunListItem = {
   pass_rate: number | null;
   source_run_id: string | null;
   origin: RunOrigin;
+  agent_endpoint: string | null;
 };
 
 export type HumanScore = {
@@ -529,7 +533,10 @@ export type RunStats = {
   tokens_in: number;
   tokens_out: number;
   tokens_total: number;
+  /** The priced calls only. Unknown in total when has_unpriced_calls is set. */
   estimated_cost_usd: number;
+  /** Some calls went to a model or address with no known rate. */
+  has_unpriced_calls: boolean;
 };
 
 export type RunUsage = {
@@ -599,6 +606,28 @@ export type RunStartInput = {
   judge_model?: string;
   /** Defaults to the latest rubric. Pin it to reproduce an older run. */
   judge_rubric_id?: string | null;
+  /** Call the agent here instead of on Groq. */
+  endpoint?: EndpointInput | null;
+};
+
+/**
+ * An OpenAI-compatible address and its key, for one run. The key is sent once
+ * and kept in component state only: never stored here or on the server.
+ */
+export type EndpointInput = {
+  base_url: string;
+  api_key: string;
+  rpm: number;
+};
+
+/** An imported run's inputs through a candidate model (POST /runs/{id}/replay). */
+export type RunReplayInput = {
+  name?: string | null;
+  system_prompt: string;
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  endpoint: EndpointInput | null;
 };
 
 export type JudgeRubric = {

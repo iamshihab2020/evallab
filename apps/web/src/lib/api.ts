@@ -55,6 +55,17 @@ function errorMessage(res: Response, body: string): string {
   try {
     const parsed = JSON.parse(body) as { detail?: unknown };
     if (typeof parsed.detail === "string") return parsed.detail;
+    // A 422 lists each rejected field: "endpoint › base_url: Field required".
+    if (Array.isArray(parsed.detail) && parsed.detail.length > 0) {
+      return (parsed.detail as { loc?: unknown[]; msg?: string }[])
+        .map((e) => {
+          const where = (e.loc ?? []).filter((l) => l !== "body").join(" › ");
+          return where
+            ? `${where}: ${e.msg ?? "invalid"}`
+            : (e.msg ?? "invalid");
+        })
+        .join("; ");
+    }
   } catch {
     // Not JSON; fall through to the raw text.
   }
