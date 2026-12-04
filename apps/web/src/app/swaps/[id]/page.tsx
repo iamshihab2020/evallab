@@ -9,15 +9,16 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
+import {
+  JudgeTrustCard,
+  useJudgeTrust,
+  VerdictState,
+} from "@/components/judge-trust";
 import { DetailSkeleton } from "@/components/skeleton";
 import { PlannerNote } from "@/components/swap-planner";
 import { ReportProof } from "@/components/swap-report";
 import { WhereItChanged } from "@/components/swap-slices";
-import {
-  IntervalBar,
-  SwapVerdictBadge,
-  verdictSentence,
-} from "@/components/swap-verdict";
+import { IntervalBar, verdictSentence } from "@/components/swap-verdict";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,6 +59,7 @@ export default function SwapPage() {
     queryKey: ["swaps", id],
     queryFn: () => api<Swap>(`/api/v1/swaps/${id}`),
   });
+  const trust = useJudgeTrust(id);
 
   if (isLoading) return <DetailSkeleton />;
   if (error)
@@ -65,6 +67,7 @@ export default function SwapPage() {
   if (!data) return null;
 
   const r = data.result;
+  const withheld = trust.data?.gate === "withheld";
   return (
     <div className="space-y-6">
       <PageHeader
@@ -95,19 +98,37 @@ export default function SwapPage() {
 
       <section className="rounded-lg border border-border bg-card p-6 space-y-5 fade-up break-inside-avoid">
         <div className="flex flex-wrap items-center gap-3">
-          <SwapVerdictBadge
+          <VerdictState
             verdict={r.verdict}
-            className="text-sm px-2.5 py-0.5"
+            trust={trust.data}
+            failed={!!trust.error}
           />
           <span className="text-sm text-muted-foreground">
             tolerance: a drop of {data.tolerance_pp} points
           </span>
         </div>
-        <p className="max-w-2xl text-base leading-relaxed">
+        {withheld && (
+          <p className="max-w-2xl text-sm">
+            {trust.data?.gate_reasons[0]}{" "}
+            <a href="#judge-trust" className="lime-underline print:hidden">
+              What the judge needs
+            </a>
+          </p>
+        )}
+        <p
+          className={
+            withheld
+              ? "max-w-2xl text-base leading-relaxed text-muted-foreground"
+              : "max-w-2xl text-base leading-relaxed"
+          }
+        >
+          {withheld && "On the judge's scores alone: "}
           {verdictSentence(r, data.tolerance_pp)}
         </p>
         <IntervalBar result={r} tolerancePp={data.tolerance_pp} />
       </section>
+
+      <JudgeTrustCard swap={data} trust={trust.data} error={trust.error} />
 
       <section
         className="grid grid-cols-2 md:grid-cols-4 print:grid-cols-4 gap-px overflow-hidden rounded-lg border border-border bg-border fade-up break-inside-avoid"

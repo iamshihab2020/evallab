@@ -361,6 +361,52 @@ class SwapVerification(BaseModel):
     changed_cases: list[int]
 
 
+class TrustInterval(BaseModel):
+    value: float | None
+    low: float | None
+    high: float | None
+
+
+class JudgeTrustThresholds(BaseModel):
+    min_labels: int
+    min_per_class: int
+    caution_below: int
+    kappa_floor: float
+
+
+class SwapJudgeTrust(BaseModel):
+    """The judge measured against human labels on a swap's own outputs
+    (services/judge_trust.py). Read live; never part of the hashed report."""
+
+    paired_cases: int
+    # Labelled outputs over both sides, and the human's pass/fail split.
+    labelled: int
+    labelled_baseline: int
+    labelled_candidate: int
+    human_pass: int
+    human_fail: int
+    # Quadratic-weighted kappa over 1-5; TPR and TNR as fractions.
+    kappa: TrustInterval
+    tpr: TrustInterval
+    tnr: TrustInterval
+    baseline_judge_pass_rate: float
+    candidate_judge_pass_rate: float
+    # Pass rates corrected for the judge's errors, as fractions; None when the
+    # judge does no better than chance or a human class is empty.
+    baseline_corrected: TrustInterval
+    candidate_corrected: TrustInterval
+    corrected_difference_pp: TrustInterval
+    undefined_share: float | None
+    # Whether the verdict is shown. "withheld" is a display state, not a verdict.
+    gate: Literal["open", "withheld"]
+    gate_reasons: list[str]
+    caution: str | None
+    level: float
+    resamples: int
+    seed: int
+    thresholds: JudgeTrustThresholds
+
+
 class SwapRunSummary(BaseModel):
     """How one side of a swap is labelled on screen. Read live; not part of the result."""
 
