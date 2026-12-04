@@ -17,6 +17,7 @@ from src.routes import (
     runs,
     seeds,
     studies,
+    swaps,
     test_cases,
     test_sets,
     usage,
@@ -55,6 +56,7 @@ app.include_router(debug.router, prefix="/api/v1")
 app.include_router(rubrics.router, prefix="/api/v1")
 app.include_router(runs.router, prefix="/api/v1")
 app.include_router(imports.router, prefix="/api/v1")
+app.include_router(swaps.router, prefix="/api/v1")
 app.include_router(calibration.router, prefix="/api/v1")
 app.include_router(studies.router, prefix="/api/v1")
 app.include_router(usage.router, prefix="/api/v1")

@@ -379,3 +379,38 @@ class StudyRun(Base):
     position: Mapped[int] = mapped_column(nullable=False, default=0)
 
     study: Mapped["Study"] = relationship(back_populates="runs")
+
+
+class Swap(Base):
+    """A stored decision: can the candidate run's model replace the baseline's?
+
+    ``result`` is computed once, when the swap is created, from both runs'
+    stored case results (services/swap_verdict.py), and never recomputed on
+    read: a decision someone signed off must not change under them. Both runs
+    are pinned, so they cannot be deleted or retried while the swap exists.
+    """
+
+    __tablename__ = "swaps"
+    __table_args__ = (
+        CheckConstraint("baseline_run_id <> candidate_run_id", name="ck_swaps_two_runs"),
+        CheckConstraint(
+            "tolerance_pp > 0 AND tolerance_pp <= 100", name="ck_swaps_tolerance_range"
+        ),
+        CheckConstraint("alpha > 0 AND alpha < 0.5", name="ck_swaps_alpha_range"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(nullable=False)
+    # No ON DELETE: deleting a pinned run is refused instead.
+    baseline_run_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("runs.id"), nullable=False, index=True
+    )
+    candidate_run_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("runs.id"), nullable=False, index=True
+    )
+    tolerance_pp: Mapped[float] = mapped_column(nullable=False, default=5.0)
+    alpha: Mapped[float] = mapped_column(nullable=False, default=0.05)
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    # Filled by the decision report (a later stage).
+    report_hash: Mapped[str | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())

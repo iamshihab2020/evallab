@@ -373,8 +373,8 @@ function ImportStarted({
           <CircleCheck aria-hidden className="mt-0.5 h-5 w-5 text-accent" />
           <p className="text-sm text-muted-foreground">
             Both runs score the same frozen copy of the cases with the same
-            judge and rubric. Open either to watch progress, or compare them
-            once both finish.
+            judge and rubric. Open either to watch progress. Once both finish,
+            decide the swap or compare them case by case.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -385,6 +385,13 @@ function ImportStarted({
             <Link href={`/runs/${result.candidate_run_id}`}>Candidate run</Link>
           </Button>
           <Button asChild variant="primary">
+            <Link
+              href={`/swaps/new?baseline=${result.baseline_run_id}&candidate=${result.candidate_run_id}`}
+            >
+              Decide the swap
+            </Link>
+          </Button>
+          <Button asChild variant="secondary">
             <Link
               href={`/compare?a=${result.baseline_run_id}&b=${result.candidate_run_id}`}
             >

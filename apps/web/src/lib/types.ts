@@ -110,6 +110,65 @@ export type ImportResult = {
   candidate_run_id: string | null;
 };
 
+// --- Swaps (schemas.py: Swap*) ---
+
+export type SwapVerdict = "safe" | "not_safe" | "not_enough_data";
+
+export type SwapResult = {
+  verdict: SwapVerdict;
+  reason:
+    | "lower_bound_above_tolerance"
+    | "upper_bound_below_tolerance"
+    | "interval_crosses_tolerance"
+    | "too_few_cases";
+  paired_cases: number;
+  excluded_errored: number;
+  unpaired: number;
+  baseline_pass_rate: number;
+  candidate_pass_rate: number;
+  // Percentage points, candidate minus baseline. Negative is a drop.
+  difference_pp: number;
+  ci_low_pp: number | null;
+  ci_high_pp: number | null;
+  ci_level: number;
+  method: {
+    name: "percentile_bootstrap";
+    resamples: number;
+    seed: number;
+    unit: "case";
+    zero_count_guard: boolean;
+    version: number;
+  };
+  flips: { to_pass: number; to_fail: number };
+  sign_test: { p_value: number; reading: PassFlipTest["verdict"] };
+  warnings: string[];
+};
+
+export type SwapRunSummary = {
+  id: string;
+  agent_name: string;
+  agent_version: number | null;
+  origin: RunOrigin;
+  judge_model: string;
+  test_set_id: string;
+  test_set_name: string;
+  config_hash: string;
+};
+
+export type Swap = {
+  id: string;
+  name: string;
+  baseline_run_id: string;
+  candidate_run_id: string;
+  tolerance_pp: number;
+  alpha: number;
+  result: SwapResult;
+  report_hash: string | null;
+  created_at: string;
+  baseline: SwapRunSummary | null;
+  candidate: SwapRunSummary | null;
+};
+
 // --- Seed ---
 
 export type SeedLoadResult = {

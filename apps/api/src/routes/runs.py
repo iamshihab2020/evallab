@@ -27,6 +27,7 @@ from src.models import (
     TestSet,
     TestSetSnapshot,
 )
+from src.routes.swaps import swap_pinning
 from src.schemas import (
     CaseResultRead,
     CompareInsightContent,
@@ -680,6 +681,13 @@ async def retry_run_cases(
         raise HTTPException(404, "Run not found")
     if run.status in ("pending", "running"):
         raise HTTPException(409, "This run is still in progress.")
+    swap_name = await swap_pinning(db, run_id)
+    if swap_name is not None:
+        raise HTTPException(
+            409,
+            f"The swap “{swap_name}” was decided on this run's results; retrying would "
+            "change them. Delete the swap first.",
+        )
     _refuse_retired(run.judge_model, "judge")
     if run.origin == "rejudged" and run.source_run_id is None:
         raise HTTPException(
@@ -861,6 +869,11 @@ async def delete_run(run_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     if study_name is not None:
         raise HTTPException(
             409, f"This run is part of the study “{study_name}”. Delete the study first."
+        )
+    swap_name = await swap_pinning(db, run_id)
+    if swap_name is not None:
+        raise HTTPException(
+            409, f"This run is part of the swap “{swap_name}”. Delete the swap first."
         )
     await db.delete(run)
     await db.commit()

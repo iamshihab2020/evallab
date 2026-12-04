@@ -33,18 +33,18 @@ evallab/
 │   │   ├── .env.example           # Backend env template (copy → .env)
 │   │   ├── alembic/
 │   │   │   ├── env.py
-│   │   │   └── versions/          # 13 migrations: 0001_initial … 0013_frozen_cases
+│   │   │   └── versions/          # 14 migrations: 0001_initial … 0014_swaps
 │   │   ├── src/
 │   │   │   ├── main.py            # App entrypoint: routers, CORS, lifespan (auto-seed)
 │   │   │   ├── config.py          # Pydantic Settings (env vars)
 │   │   │   ├── db.py              # Async engine + session factory
 │   │   │   ├── deps.py            # verify_api_key: owner key + public-read mode
-│   │   │   ├── models.py          # SQLAlchemy ORM models (13 tables)
+│   │   │   ├── models.py          # SQLAlchemy ORM models (14 tables)
 │   │   │   ├── schemas.py         # Pydantic request/response schemas
 │   │   │   ├── routes/            # HTTP endpoints (one module per resource)
 │   │   │   │   ├── health.py  auth.py  test_sets.py  test_cases.py  agents.py
 │   │   │   │   ├── runs.py  rubrics.py  calibration.py  studies.py
-│   │   │   │   ├── imports.py  usage.py  seeds.py  debug.py
+│   │   │   │   ├── imports.py  swaps.py  usage.py  seeds.py  debug.py
 │   │   │   ├── services/          # Business logic (no HTTP concerns)
 │   │   │   │   ├── runner.py       # Orchestrates a full eval run
 │   │   │   │   ├── llm.py          # Groq client: rate limiter + retries
@@ -56,6 +56,7 @@ evallab/
 │   │   │   │   ├── pricing.py      # Token → USD cost estimate
 │   │   │   │   ├── importer.py     # Parse and check an import file
 │   │   │   │   ├── snapshots.py    # Frozen copies of a test set's cases
+│   │   │   │   ├── swap_verdict.py # Safe / not safe / not enough data
 │   │   │   │   └── exporter.py     # Markdown export of a run
 │   │   │   └── seeds/              # Demo datasets (idempotent loaders)
 │   │   │       ├── sms_support_v1.py  code_review_v1.py
@@ -108,7 +109,7 @@ evallab/
   `EVALLAB_PUBLIC_READ=true` read-only requests (GET) need no key. The API
   refuses to start with public read on and an empty key.
 
-**Data model (`models.py`)** — 13 tables, all UUID PKs, all timestamps `timestamptz`:
+**Data model (`models.py`)** — 14 tables, all UUID PKs, all timestamps `timestamptz`:
 
 | Model             | Purpose                                                                                                                                                                      |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -125,6 +126,7 @@ evallab/
 | `StudyRun`        | Link row: which runs a study pins, and each one's role                                                                                                                       |
 | `TestSetSnapshot` | Frozen copy of a test set's cases and domain context, with a content hash. Every run pins one                                                                                |
 | `ImportedOutput`  | An output supplied in an import file, kept so a retry can judge it again                                                                                                     |
+| `Swap`            | A stored decision: can the candidate run's model replace the baseline's, within a tolerance. Pins both runs                                                                  |
 
 **Routes (`routes/`)** — REST endpoints, one module per resource:
 
@@ -141,6 +143,8 @@ evallab/
 - `studies` — create, list, read and delete judge studies.
 - `imports` — `POST /imports`: a JSONL or CSV file with both models' outputs
   becomes a test set, a snapshot and two runs that only the judge scores.
+- `swaps` — create, list, read and delete swaps. Creating one decides it once and
+  stores the result; the runs it pins cannot be deleted or retried.
 - `calibration` — set/delete a human score, `GET /runs/{id}/calibration` (κ + matrix).
 - `usage` — `GET /today`: token/cost spend vs Groq's daily quota.
 - `seeds` — manually (re)load demo datasets.
@@ -174,15 +178,18 @@ evallab/
   field is the run's snapshot, so a matching hash means the same cases too.
 - **`snapshots.py`** — Freezes a test set's cases and hashes their contents.
 - **`importer.py`** — Parses and checks an import file (both formats, limits).
+- **`swap_verdict.py`** — The paired pass-rate difference with a bootstrap
+  interval, tested against a tolerance; a zero-failure guard stops it calling a
+  small sample safe.
 - **`pricing.py`** — Per-model token→USD rates (Groq pricing; unknown models → $0).
 - **`exporter.py`** — Renders a completed run as Markdown.
 
 **Migrations (`alembic/versions/`)** — schema evolves across 13 numbered
-migrations, from `0001_initial_schema` through `0013_frozen_cases`
+migrations, from `0001_initial_schema` through `0014_swaps`
 (adding AI insights, human scores, agent versions, domain context,
 per-dimension scores and token tracking, judge rubrics, the run config hash,
 re-judge links, studies, one result per case, imports and snapshots, and the
-re-hash that pins every run to its cases).
+re-hash that pins every run to its cases, and swaps).
 
 ### Frontend (Next.js 16 — `apps/web/src`)
 
