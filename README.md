@@ -1,12 +1,8 @@
 # EvalLab
 
-[![CI](https://github.com/iamshihab2020/evallab/actions/workflows/ci.yml/badge.svg)](https://github.com/iamshihab2020/evallab/actions/workflows/ci.yml)
-
 **An LLM evaluation platform that measures its own judge.** Define a test set and a prompt, run it, and get scored, reproducible, comparable results. EvalLab also tells you when a difference between two prompts could be noise, and how far the LLM judge agrees with people.
 
-<!-- Once deployed, replace the line below with your live URL. If you're not deploying, delete it. -->
-
-> **Live demo:** _not yet deployed_. See [Deploying](#deploying). (On Render's free tier the API sleeps after 15 min idle; the first request cold-starts in 30–90 s, and the UI shows a wake-up banner while it does.)
+> **Live demo:** <https://evallab-pearl.vercel.app>. The API runs on Render's free tier and sleeps after 15 minutes idle, so the first request can take 30–90 s to wake it. The UI shows a banner while it does.
 
 ---
 
