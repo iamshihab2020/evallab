@@ -56,6 +56,7 @@ def _run(version: SimpleNamespace | None = None, **changes: Any) -> SimpleNamesp
         "source_run_id": None,
         "agent_id": uuid4(),
         "agent_version_id": version.id if version is not None else None,
+        "agent_endpoint": None,
     }
     base.update(changes)
     return SimpleNamespace(**base)

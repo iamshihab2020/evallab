@@ -252,7 +252,7 @@ async def _pinned_run(db: AsyncSession, run: Run) -> tuple[SwapPinnedRun, AgentV
         run_id=run.id,
         config_hash=run.config_hash,
         origin=run.origin,
-        provider=agent_provider(agent),
+        provider=agent_provider(agent, run.agent_endpoint),
         model=version.model if version is not None else None,
     )
     return pinned, version

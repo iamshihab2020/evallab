@@ -33,6 +33,7 @@ class _FakeRun:
         self.completed_at = None
         self.origin = "executed"
         self.test_set_snapshot_id: UUID | None = None
+        self.agent_endpoint: str | None = None
 
 
 class _FakeAgent:

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from src.config import DEFAULT_MODEL
 
@@ -497,6 +497,20 @@ class JudgeRubricCreate(BaseModel):
     note: str | None = None
 
 
+class EndpointIn(BaseModel):
+    """An OpenAI-compatible address to call the agent at, for one run.
+
+    The key is a SecretStr, so it prints as stars. It is held in memory for the
+    run and never stored or returned (services/keyvault.py).
+    """
+
+    base_url: str = Field(..., max_length=2048)
+    api_key: SecretStr = Field(..., min_length=1, max_length=4096)
+    # The calls per minute this run may make there. Its own limit, apart from
+    # Groq's 28: the judge still runs on Groq.
+    rpm: int = Field(default=60, ge=1, le=10_000)
+
+
 class RunStart(BaseModel):
     test_set_id: UUID
     agent_id: UUID
@@ -504,6 +518,33 @@ class RunStart(BaseModel):
     judge_model: str = DEFAULT_MODEL
     # Defaults to the latest rubric. Pin it explicitly to reproduce an older run.
     judge_rubric_id: UUID | None = None
+    # Call the agent here instead of on Groq. Needs ALLOW_CUSTOM_ENDPOINTS.
+    endpoint: EndpointIn | None = None
+
+
+class RunRetry(BaseModel):
+    """A retry of a run whose agent was called at a custom endpoint must bring
+    the key again: it was dropped when the run ended. The address must be the
+    run's own."""
+
+    endpoint: EndpointIn | None = None
+
+
+class RunReplay(BaseModel):
+    """Run an imported run's frozen inputs through a candidate model.
+
+    Makes a prompt agent from these fields and a run that pins the imported
+    run's cases, judge and rubric, so the two runs can form a swap.
+    """
+
+    # The new agent's name. Defaults to the model's.
+    name: str | None = Field(default=None, max_length=200)
+    system_prompt: str = Field(..., min_length=1)
+    model: str = Field(..., min_length=1, max_length=200)
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=512, ge=1, le=8192)
+    # None calls the candidate on Groq.
+    endpoint: EndpointIn | None = None
 
 
 class RunRejudge(BaseModel):
@@ -594,7 +635,11 @@ class RunStats(BaseModel):
     tokens_in: int = 0
     tokens_out: int = 0
     tokens_total: int = 0
+    # The cost of the priced calls only. When has_unpriced_calls is true, some
+    # calls went to a model or address with no known rate and the total is
+    # unknown: show it as unknown, never as this figure.
     estimated_cost_usd: float = 0.0
+    has_unpriced_calls: bool = False
 
 
 class RunUsage(BaseModel):
@@ -668,6 +713,8 @@ class RunRead(BaseModel):
     # scored again. imported: the outputs came from a file.
     origin: Literal["executed", "rejudged", "imported"] = "executed"
     test_set_snapshot_id: UUID | None = None
+    # The address the agent was called at, when not Groq. Never the key.
+    agent_endpoint: str | None = None
 
 
 class RunListItem(BaseModel):
@@ -691,6 +738,7 @@ class RunListItem(BaseModel):
     pass_rate: float | None
     source_run_id: UUID | None = None
     origin: Literal["executed", "rejudged", "imported"] = "executed"
+    agent_endpoint: str | None = None
 
 
 class FailureCluster(BaseModel):

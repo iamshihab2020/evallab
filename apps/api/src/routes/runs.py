@@ -1,4 +1,4 @@
-"""Runs endpoints: start, list, detail, compare, drift, delete."""
+"""Runs endpoints: start, replay, list, detail, compare, drift, retry, delete."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from src.schemas import (
     CompareInsightContent,
     DriftReport,
     DriftRow,
+    EndpointIn,
     FailureCluster,
     PassFlipTest,
     RunCompare,
@@ -40,13 +41,16 @@ from src.schemas import (
     RunListItem,
     RunRead,
     RunRejudge,
+    RunReplay,
+    RunRetry,
     RunStart,
 )
-from src.services import drift
+from src.services import drift, endpoints, keyvault
 from src.services.calibration import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED
 from src.services.checks import CHECKS_VERSION, checks_for
 from src.services.clustering import cluster_failures
 from src.services.diff_analyzer import PromptSnapshot, explain_diff
+from src.services.endpoints import Endpoint, EndpointError
 from src.services.exporter import export_run_md
 from src.services.manifest import (
     DEFAULT_PROVIDER,
@@ -114,9 +118,16 @@ async def start_run(
         if version is None:
             raise HTTPException(500, "Agent has no versions; data is inconsistent.")
 
+    endpoint = await _endpoint(body.endpoint) if body.endpoint is not None else None
+
     # A run on a retired model fails every case with a 404 from Groq. Refuse it up
-    # front and say how to fix it, instead of launching thirty doomed calls.
-    for label, model in (("agent version", version.model), ("judge", body.judge_model)):
+    # front and say how to fix it, instead of launching thirty doomed calls. An
+    # agent called at another endpoint is not on Groq, so its model name is not
+    # checked against Groq's list.
+    checked = [("judge", body.judge_model)]
+    if endpoint is None:
+        checked.insert(0, ("agent version", version.model))
+    for label, model in checked:
         if model in RETIRED_MODELS:
             raise HTTPException(
                 400,
@@ -144,56 +155,141 @@ async def start_run(
     # the run is going (or before a retry) cannot change what it measures.
     snapshot = await get_or_create_snapshot(db, test_set.id, cases, test_set.domain_context)
 
+    return await _launch(
+        db,
+        background,
+        test_set_id=body.test_set_id,
+        snapshot_id=snapshot.id,
+        agent=agent,
+        version=version,
+        judge_model=body.judge_model,
+        rubric=rubric,
+        endpoint=endpoint,
+    )
+
+
+async def _endpoint(body: EndpointIn) -> Endpoint:
+    """Every check on a requested endpoint (services/endpoints.py); a 400 names
+    the rule an address breaks. The key is read out of its SecretStr only here."""
+    try:
+        base_url = await endpoints.validate(body.base_url)
+    except EndpointError as e:
+        raise HTTPException(400, str(e)) from e
+    return Endpoint(base_url=base_url, api_key=body.api_key.get_secret_value(), rpm=body.rpm)
+
+
+async def _launch(
+    db: AsyncSession,
+    background: BackgroundTasks,
+    *,
+    test_set_id: UUID,
+    snapshot_id: UUID,
+    agent: Agent,
+    version: AgentVersion,
+    judge_model: str,
+    rubric: JudgeRubric,
+    endpoint: Endpoint | None,
+) -> RunRead:
+    """Create a run that calls its agent, hold its key if it has one, start it."""
+    address = endpoint.base_url if endpoint is not None else None
     # The manifest is computed here, not in the runner: it describes what was
     # *asked for*, and it must exist even if the run errors before its first case.
     config = RunConfig(
-        provider=DEFAULT_PROVIDER,
+        provider=agent_provider(agent, address),
         model=version.model,
         temperature=version.temperature,
         max_tokens=version.max_tokens,
         agent_version_id=version.id,
         judge_provider=DEFAULT_PROVIDER,
-        judge_model=body.judge_model,
+        judge_model=judge_model,
         judge_rubric_id=rubric.id,
-        test_set_id=body.test_set_id,
-        test_set_snapshot_id=snapshot.id,
+        test_set_id=test_set_id,
+        test_set_snapshot_id=snapshot_id,
     )
-
     run = Run(
-        test_set_id=body.test_set_id,
-        test_set_snapshot_id=snapshot.id,
-        agent_id=body.agent_id,
+        test_set_id=test_set_id,
+        test_set_snapshot_id=snapshot_id,
+        agent_id=agent.id,
         agent_version_id=version.id,
-        judge_model=body.judge_model,
+        judge_model=judge_model,
         judge_rubric_id=rubric.id,
         config_hash=compute_config_hash(config),
         status="pending",
+        agent_endpoint=address,
     )
     db.add(run)
     await db.commit()
     await db.refresh(run)
 
+    if endpoint is not None:
+        # Memory only. The runner drops it when the run ends.
+        keyvault.put(run.id, endpoint)
     background.add_task(execute_run, run.id, AsyncSessionLocal)
+    return await _run_read(db, run)
 
-    return RunRead(
-        id=run.id,
-        test_set_id=run.test_set_id,
-        agent_id=run.agent_id,
-        agent_version_id=run.agent_version_id,
-        agent_version=version.version,
-        judge_model=run.judge_model,
-        judge_rubric_id=run.judge_rubric_id,
-        judge_rubric_version=rubric.version,
-        config_hash=run.config_hash,
-        status=run.status,
-        started_at=run.started_at,
-        completed_at=run.completed_at,
-        total_cases=run.total_cases,
-        completed_cases=run.completed_cases,
-        errored_cases=run.errored_cases,
-        error=run.error,
-        origin="executed",
-        test_set_snapshot_id=run.test_set_snapshot_id,
+
+@router.post("/{run_id}/replay", response_model=RunRead, status_code=status.HTTP_201_CREATED)
+async def replay_run(
+    run_id: UUID,
+    body: RunReplay,
+    background: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> RunRead:
+    """Run an imported run's inputs through a candidate model, as a new run.
+
+    Only the candidate is called; the baseline's outputs are the imported ones.
+    The new run pins the imported run's frozen cases, judge and rubric, so the
+    two can form a swap. The candidate becomes a prompt agent of its own.
+    """
+    source = await db.get(Run, run_id)
+    if source is None:
+        raise HTTPException(404, "Run not found")
+    if source.origin != "imported":
+        raise HTTPException(
+            400,
+            "Only an imported run can be replayed. For a run EvalLab called itself, "
+            "start a new run on its test set.",
+        )
+    model = body.model.strip()
+    if not model:
+        raise HTTPException(400, "Name the candidate's model.")
+    endpoint = await _endpoint(body.endpoint) if body.endpoint is not None else None
+    if endpoint is None:
+        _refuse_retired(model, "candidate")
+    _refuse_retired(source.judge_model, "judge")
+    rubric = await db.get(JudgeRubric, source.judge_rubric_id)
+    if rubric is None:
+        raise HTTPException(409, "The imported run's judge rubric no longer exists.")
+
+    agent = Agent(
+        name=(body.name or "").strip() or model,
+        system_prompt=body.system_prompt,
+        model=model,
+        temperature=body.temperature,
+        max_tokens=body.max_tokens,
+    )
+    db.add(agent)
+    await db.flush()
+    version = AgentVersion(
+        agent_id=agent.id,
+        version=1,
+        system_prompt=agent.system_prompt,
+        model=agent.model,
+        temperature=agent.temperature,
+        max_tokens=agent.max_tokens,
+    )
+    db.add(version)
+    await db.flush()
+    return await _launch(
+        db,
+        background,
+        test_set_id=source.test_set_id,
+        snapshot_id=source.test_set_snapshot_id,
+        agent=agent,
+        version=version,
+        judge_model=source.judge_model,
+        rubric=rubric,
+        endpoint=endpoint,
     )
 
 
@@ -259,6 +355,7 @@ async def list_runs(
             pass_rate=pass_rates.get(r.Run.id) if r.Run.status == "completed" else None,
             source_run_id=r.Run.source_run_id,
             origin=r.Run.origin,
+            agent_endpoint=r.Run.agent_endpoint,
         )
         for r in rows
     ]
@@ -289,7 +386,12 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
     # the judge model lives on the run.
     agent_model = version.model if version else None
     stats = (
-        compute_stats(case_results, agent_model=agent_model, judge_model=run.judge_model)
+        compute_stats(
+            case_results,
+            agent_model=agent_model,
+            judge_model=run.judge_model,
+            agent_endpoint=run.agent_endpoint,
+        )
         if run.status == "completed"
         else None
     )
@@ -306,7 +408,7 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
     if version is not None:
         manifest = build_manifest(
             RunConfig(
-                provider=agent_provider(agent),
+                provider=agent_provider(agent, run.agent_endpoint),
                 model=version.model,
                 temperature=version.temperature,
                 max_tokens=version.max_tokens,
@@ -345,6 +447,7 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
         source_run_id=run.source_run_id,
         origin=run.origin,
         test_set_snapshot_id=run.test_set_snapshot_id,
+        agent_endpoint=run.agent_endpoint,
         test_set_name=test_set.name if test_set else "",
         test_set_domain_context=test_set.domain_context if test_set else None,
         agent_name=agent.name if agent else "",
@@ -740,6 +843,7 @@ async def _run_read(db: AsyncSession, run: Run) -> RunRead:
         source_run_id=run.source_run_id,
         origin=run.origin,
         test_set_snapshot_id=run.test_set_snapshot_id,
+        agent_endpoint=run.agent_endpoint,
     )
 
 
@@ -748,11 +852,13 @@ async def retry_run_cases(
     run_id: UUID,
     background: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    body: RunRetry | None = None,
 ) -> RunRead:
     """Re-run only the cases that errored or never ran, with the run's pinned config.
 
     A provider blip or a restart mid-run otherwise means re-running every case
-    (and paying for it again) just to fill a few gaps.
+    (and paying for it again) just to fill a few gaps. A run that called its
+    agent at a custom endpoint needs the key again: it was not kept.
     """
     run = await db.get(Run, run_id)
     if run is None:
@@ -779,7 +885,9 @@ async def retry_run_cases(
         )
         if version is None:
             raise HTTPException(409, "This run's pinned agent version no longer exists.")
-        _refuse_retired(version.model, "agent version")
+        if run.agent_endpoint is None:
+            _refuse_retired(version.model, "agent version")
+    endpoint = await _retry_endpoint(run, body.endpoint if body is not None else None)
 
     results = list(
         (await db.scalars(select(CaseResult).where(CaseResult.run_id == run_id))).all(),
@@ -854,6 +962,8 @@ async def retry_run_cases(
     await db.commit()
     await db.refresh(run)
 
+    if endpoint is not None:
+        keyvault.put(run.id, endpoint)
     # Dispatch on where the outputs came from. An imported run must never reach
     # execute_run: its agent is a label for a model EvalLab cannot call.
     if run.origin == "imported":
@@ -869,6 +979,40 @@ async def retry_run_cases(
     else:
         background.add_task(execute_run, run.id, AsyncSessionLocal, targets)
     return await _run_read(db, run)
+
+
+async def _retry_endpoint(run: Run, requested: EndpointIn | None) -> Endpoint | None:
+    """The endpoint a retry calls the agent at: the run's own address, with the
+    key given again. Refuses an endpoint where the run takes none."""
+    if run.origin != "executed":
+        if requested is not None:
+            raise HTTPException(
+                400,
+                "A re-judge or an imported run never calls the agent, so it takes no endpoint.",
+            )
+        return None
+    if run.agent_endpoint is None:
+        if requested is not None:
+            raise HTTPException(
+                400,
+                "This run called its agent on Groq. A retry keeps the run's setup, so it "
+                "takes no endpoint; start a new run to call another address.",
+            )
+        return None
+    if requested is None:
+        raise HTTPException(
+            400,
+            f"This run called its agent at {run.agent_endpoint}. The key was not kept, "
+            "so give it again to retry.",
+        )
+    endpoint = await _endpoint(requested)
+    if endpoint.base_url != run.agent_endpoint:
+        raise HTTPException(
+            400,
+            f"A retry must call the run's own address, {run.agent_endpoint}. Another "
+            "would mix two servers' outputs in one run.",
+        )
+    return endpoint
 
 
 @router.post("/{run_id}/rejudge", response_model=RunRead, status_code=status.HTTP_201_CREATED)
@@ -902,7 +1046,7 @@ async def rejudge_run(
 
     source_agent = await db.get(Agent, source.agent_id)
     config = RunConfig(
-        provider=agent_provider(source_agent),
+        provider=agent_provider(source_agent, source.agent_endpoint),
         model=version.model,
         temperature=version.temperature,
         max_tokens=version.max_tokens,
@@ -923,6 +1067,8 @@ async def rejudge_run(
         status="pending",
         source_run_id=source.id,
         origin="rejudged",
+        # The outputs came from there, so the manifest keeps naming it.
+        agent_endpoint=source.agent_endpoint,
         # Same outputs over the same cases: the frozen copy carries over.
         test_set_snapshot_id=source.test_set_snapshot_id,
     )

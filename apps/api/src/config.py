@@ -13,6 +13,13 @@ class Settings(BaseSettings):
     EVALLAB_PUBLIC_READ: bool = False
     # Matches the frontend dev server port in apps/web/package.json.
     CORS_ORIGINS: str = "http://localhost:3030"
+    # Let a run call its agent at an OpenAI-compatible address the owner gives,
+    # with a key held for that run only (services/endpoints.py). Off by default:
+    # on a hosted API it makes the server send requests where the caller says.
+    ALLOW_CUSTOM_ENDPOINTS: bool = False
+    # Also allow http and private addresses (localhost, 10.x, 192.168.x). Only
+    # for an API on the same machine as the model server, such as Ollama.
+    ALLOW_PRIVATE_ENDPOINTS: bool = False
 
     def cors_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
