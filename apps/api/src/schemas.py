@@ -194,8 +194,53 @@ class SwapSignTest(BaseModel):
     reading: Literal["likely_real", "inconclusive", "no_flips"]
 
 
+class SwapPinnedRun(BaseModel):
+    """One side of a swap, as fixed at run time. Agent names are not here: they
+    can be renamed, so they label the report without being part of it."""
+
+    run_id: UUID
+    config_hash: str
+    origin: Literal["executed", "rejudged", "imported"]
+    provider: str
+    # From the run's pinned agent version; None if that version was deleted.
+    model: str | None
+
+
+class SwapPinned(BaseModel):
+    """Everything the result was computed from, besides the scores themselves."""
+
+    baseline: SwapPinnedRun
+    candidate: SwapPinnedRun
+    snapshot_id: UUID
+    snapshot_content_hash: str
+    snapshot_backfilled: bool
+    judge_model: str
+    judge_rubric_version: int | None
+    tolerance_pp: float
+    alpha: float
+
+
+SwapCaseOutcome = Literal["both_pass", "both_fail", "to_fail", "to_pass", "excluded", "unpaired"]
+
+
+class SwapCase(BaseModel):
+    """One case with a result in either run, in snapshot order."""
+
+    # Position in the frozen snapshot; None if the case is not in it.
+    position: int | None
+    case_id: UUID
+    baseline_score: int | None
+    candidate_score: int | None
+    outcome: SwapCaseOutcome
+
+
 class SwapResult(BaseModel):
-    """Computed once when the swap is created; never recomputed on read."""
+    """Computed once when the swap is created; never recomputed on read.
+
+    Hashed whole into ``report_hash`` (services/swap_report.py), so every field
+    here is a pure function of stored data: no clock, no model call, no live
+    test case.
+    """
 
     verdict: Literal["safe", "not_safe", "not_enough_data"]
     reason: Literal[
@@ -220,6 +265,41 @@ class SwapResult(BaseModel):
     flips: SwapFlips
     sign_test: SwapSignTest
     warnings: list[str] = []
+    pinned: SwapPinned
+    # Agent settings besides the model that differ between the two sides
+    # ("system_prompt", "temperature", "max_tokens"); None if one side's
+    # settings are no longer stored.
+    settings_changed: list[str] | None
+    cases: list[SwapCase]
+
+
+class SwapFlipCase(BaseModel):
+    """A case whose pass/fail changed, with its frozen input, for the report."""
+
+    position: int | None
+    case_id: UUID
+    outcome: Literal["to_fail", "to_pass"]
+    baseline_score: int | None
+    candidate_score: int | None
+    input: str | None
+    category: str | None
+
+
+class SwapVerification(BaseModel):
+    """The stored report against one rebuilt from stored data now."""
+
+    # matches: rebuilt, stored and hashed all agree. differs: something under
+    # the report changed. method_changed: the statistics code is newer than the
+    # report, so a bit-for-bit comparison cannot be made.
+    status: Literal["matches", "differs", "method_changed"]
+    matches: bool
+    stored_hash: str | None
+    recomputed_hash: str
+    stored_method_version: int
+    current_method_version: int
+    # Top-level parts of the result that differ, and the positions of the cases.
+    changed: list[str]
+    changed_cases: list[int]
 
 
 class SwapRunSummary(BaseModel):
@@ -247,6 +327,8 @@ class SwapRead(BaseModel):
     created_at: datetime
     baseline: SwapRunSummary | None
     candidate: SwapRunSummary | None
+    # Filled on a single swap only, not in the list.
+    flip_cases: list[SwapFlipCase] = []
 
 
 # --- Seed loader ---

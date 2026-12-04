@@ -238,6 +238,48 @@
   }
 }
 
+/* Paper is white: print with the light palette whatever the screen theme.
+   The values repeat .light's, because a media query cannot apply a class,
+   except a pure white page and darker borders so card edges show on paper.
+   Colours print as set, so a bar drawn with a background survives. */
+@media print {
+  :root {
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.23 0.02 255);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.23 0.02 255);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.23 0.02 255);
+    --primary: oklch(0.25 0.02 255);
+    --primary-foreground: oklch(0.985 0.003 255);
+    --secondary: oklch(0.95 0.006 255);
+    --secondary-foreground: oklch(0.23 0.02 255);
+    --muted: oklch(0.955 0.005 255);
+    --muted-foreground: oklch(0.46 0.02 255);
+    --accent: oklch(0.52 0.13 245);
+    --accent-foreground: oklch(0.985 0.003 255);
+    --destructive: oklch(0.54 0.21 25);
+    --better: var(--accent);
+    --worse: oklch(0.58 0.17 45);
+    --warn: oklch(0.56 0.12 75);
+    --border: oklch(0.3 0.03 255 / 0.18);
+    --input: oklch(0.3 0.03 255 / 0.16);
+    --ring: oklch(0.52 0.13 245);
+    --chart-1: oklch(0.52 0.13 245);
+    --chart-2: oklch(0.3 0.02 255);
+    --chart-3: oklch(0.5 0.015 255);
+    --chart-4: oklch(0.75 0.01 255);
+    --chart-5: oklch(0.58 0.17 45);
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .fade-up {
+    animation: none;
+  }
+}
+
 /* Respect the OS "reduce motion" setting: no entrance animations, pulses or
    smooth transforms. Colour transitions stay, they don't move anything. */
 @media (prefers-reduced-motion: reduce) {

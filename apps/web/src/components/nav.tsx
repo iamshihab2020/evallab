@@ -73,7 +73,7 @@ export function Nav() {
 
   return (
     <ReducedMotionConfig>
-      <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md print:hidden">
         <div className="container mx-auto flex h-14 items-center justify-between gap-4 px-6 sm:px-10 lg:px-16">
           <Link
             href="/"

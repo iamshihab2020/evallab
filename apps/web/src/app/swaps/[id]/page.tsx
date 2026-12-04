@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { TriangleAlert } from "lucide-react";
+import { Printer, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
 import { DetailSkeleton } from "@/components/skeleton";
+import { FlipList, ReportProof } from "@/components/swap-report";
 import {
   IntervalBar,
   SwapVerdictBadge,
@@ -29,8 +30,25 @@ import { Verdict } from "@/components/verdict";
 import { api } from "@/lib/api";
 import { formatDateTime, formatP, formatPct, formatSigned } from "@/lib/format";
 import { modelName } from "@/lib/models";
-import type { Swap, SwapRunSummary } from "@/lib/types";
+import type {
+  Swap,
+  SwapPinnedRun,
+  SwapResult,
+  SwapRunSummary,
+} from "@/lib/types";
 import { useAccess } from "@/lib/use-access";
+
+const SETTING_LABEL = {
+  system_prompt: "system prompt",
+  temperature: "temperature",
+  max_tokens: "max tokens",
+} as const;
+
+function alsoChanged(changed: SwapResult["settings_changed"]): string {
+  if (changed === null) return "Unknown: one run's settings are gone";
+  if (changed.length === 0) return "Nothing besides the model";
+  return changed.map((c) => SETTING_LABEL[c]).join(", ");
+}
 
 export default function SwapPage() {
   const { id } = useParams<{ id: string }>();
@@ -62,10 +80,18 @@ export default function SwapPage() {
           </>
         }
         title={data.name}
-        action={<DeleteSwap id={data.id} />}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={() => window.print()}>
+              <Printer aria-hidden className="h-4 w-4" />
+              Print
+            </Button>
+            <DeleteSwap id={data.id} />
+          </div>
+        }
       />
 
-      <section className="rounded-lg border border-border bg-card p-6 space-y-5 fade-up">
+      <section className="rounded-lg border border-border bg-card p-6 space-y-5 fade-up break-inside-avoid">
         <div className="flex flex-wrap items-center gap-3">
           <SwapVerdictBadge
             verdict={r.verdict}
@@ -82,7 +108,7 @@ export default function SwapPage() {
       </section>
 
       <section
-        className="grid grid-cols-2 md:grid-cols-4 gap-px overflow-hidden rounded-lg border border-border bg-border fade-up"
+        className="grid grid-cols-2 md:grid-cols-4 print:grid-cols-4 gap-px overflow-hidden rounded-lg border border-border bg-border fade-up break-inside-avoid"
         aria-label="Numbers behind the verdict"
       >
         <Figure
@@ -111,7 +137,7 @@ export default function SwapPage() {
       </section>
 
       {r.warnings.length > 0 && (
-        <section className="rounded-lg border border-border bg-card p-5 space-y-2 fade-up">
+        <section className="rounded-lg border border-border bg-card p-5 space-y-2 fade-up break-inside-avoid">
           <p className="eyebrow">Read with care</p>
           <ul className="space-y-2">
             {r.warnings.map((w) => (
@@ -129,8 +155,13 @@ export default function SwapPage() {
 
       <section className="rounded-lg border border-border bg-card p-6 space-y-4 fade-up">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <p className="eyebrow">What was compared</p>
-          <Button asChild variant="ghost" size="sm">
+          <p className="eyebrow">
+            Cases that changed{" "}
+            <span className="font-mono tabular-nums">
+              {r.flips.to_fail + r.flips.to_pass}
+            </span>
+          </p>
+          <Button asChild variant="ghost" size="sm" className="print:hidden">
             <Link
               href={`/compare?a=${data.baseline_run_id}&b=${data.candidate_run_id}`}
             >
@@ -138,23 +169,42 @@ export default function SwapPage() {
             </Link>
           </Button>
         </div>
+        <FlipList cases={data.flip_cases} />
+      </section>
+
+      <section className="rounded-lg border border-border bg-card p-6 space-y-4 fade-up break-inside-avoid">
+        <p className="eyebrow">What was compared</p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Side
             label="Baseline"
             run={data.baseline}
-            id={data.baseline_run_id}
+            pinned={r.pinned.baseline}
           />
           <Side
             label="Candidate"
             run={data.candidate}
-            id={data.candidate_run_id}
+            pinned={r.pinned.candidate}
           />
         </div>
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-sm">
-          <Meta label="Cases">{data.baseline?.test_set_name ?? "—"}</Meta>
-          <Meta label="Judge">
-            {data.baseline ? modelName(data.baseline.judge_model) : "—"}
+          <Meta label="Cases">
+            <span className="inline-flex flex-wrap items-baseline justify-end gap-x-2">
+              <span>{data.baseline?.test_set_name ?? "—"}</span>
+              <span
+                className="font-mono text-xs text-muted-foreground"
+                title="Content hash of the frozen cases"
+              >
+                {r.pinned.snapshot_content_hash.slice(0, 12)}
+                {r.pinned.snapshot_backfilled ? ", copied later" : ""}
+              </span>
+            </span>
           </Meta>
+          <Meta label="Judge">
+            {modelName(r.pinned.judge_model)}
+            {r.pinned.judge_rubric_version !== null &&
+              `, rubric v${r.pinned.judge_rubric_version}`}
+          </Meta>
+          <Meta label="Also changed">{alsoChanged(r.settings_changed)}</Meta>
           <Meta label="Sign test on flips">
             <span className="inline-flex items-center gap-2">
               <Verdict verdict={r.sign_test.reading} />
@@ -173,6 +223,8 @@ export default function SwapPage() {
           </Meta>
         </dl>
       </section>
+
+      <ReportProof swap={data} />
     </div>
   );
 }
@@ -201,41 +253,48 @@ function Meta({
   );
 }
 
+/**
+ * One side of the swap. The agent name is read live and can be renamed; the
+ * model, provider, origin and config hash are the pinned values the report
+ * was computed from.
+ */
 function Side({
   label,
   run,
-  id,
+  pinned,
 }: {
   label: string;
   run: SwapRunSummary | null;
-  id: string;
+  pinned: SwapPinnedRun;
 }) {
   return (
     <div className="rounded-md border border-border p-4 space-y-1.5">
       <p className="eyebrow">{label}</p>
-      {run ? (
-        <>
-          <Link href={`/runs/${id}`} className="lime-underline font-medium">
-            {run.agent_name}
-          </Link>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            {run.origin === "imported" ? (
-              <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                imported
-              </Badge>
-            ) : (
-              run.agent_version !== null && (
-                <span className="font-mono">v{run.agent_version}</span>
-              )
-            )}
-            <span className="font-mono" title="Config hash">
-              {run.config_hash.slice(0, 12)}
-            </span>
-          </div>
-        </>
-      ) : (
-        <p className="text-sm text-muted-foreground">Run not found.</p>
-      )}
+      <Link
+        href={`/runs/${pinned.run_id}`}
+        className="lime-underline font-medium"
+      >
+        {run?.agent_name ?? "Run"}
+      </Link>
+      <p className="text-sm">
+        {pinned.model ?? "model unknown"}
+        <span className="text-muted-foreground"> on {pinned.provider}</span>
+      </p>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {pinned.origin === "imported" ? (
+          <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+            imported
+          </Badge>
+        ) : (
+          run &&
+          run.agent_version !== null && (
+            <span className="font-mono">v{run.agent_version}</span>
+          )
+        )}
+        <span className="font-mono" title="Config hash">
+          {pinned.config_hash.slice(0, 12)}
+        </span>
+      </div>
     </div>
   );
 }

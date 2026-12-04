@@ -57,6 +57,7 @@ evallab/
 │   │   │   │   ├── importer.py     # Parse and check an import file
 │   │   │   │   ├── snapshots.py    # Frozen copies of a test set's cases
 │   │   │   │   ├── swap_verdict.py # Safe / not safe / not enough data
+│   │   │   │   ├── swap_report.py  # A swap's report: canonical JSON, hash, verify
 │   │   │   │   └── exporter.py     # Markdown export of a run
 │   │   │   └── seeds/              # Demo datasets (idempotent loaders)
 │   │   │       ├── sms_support_v1.py  code_review_v1.py
@@ -144,7 +145,9 @@ evallab/
 - `imports` — `POST /imports`: a JSONL or CSV file with both models' outputs
   becomes a test set, a snapshot and two runs that only the judge scores.
 - `swaps` — create, list, read and delete swaps. Creating one decides it once and
-  stores the result; the runs it pins cannot be deleted or retried.
+  stores the result with its `report_hash`; the runs it pins cannot be deleted or
+  retried. `/{id}/export?format=json` sends the hashed bytes, `/{id}/verify`
+  rebuilds the result from stored scores and compares.
 - `calibration` — set/delete a human score, `GET /runs/{id}/calibration` (κ + matrix).
 - `usage` — `GET /today`: token/cost spend vs Groq's daily quota.
 - `seeds` — manually (re)load demo datasets.
@@ -181,10 +184,13 @@ evallab/
 - **`swap_verdict.py`** — The paired pass-rate difference with a bootstrap
   interval, tested against a tolerance; a zero-failure guard stops it calling a
   small sample safe.
+- **`swap_report.py`** — Builds a swap's result from stored data (every case's
+  scores, the pinned runs and snapshot), hashes its canonical JSON, and verifies
+  a stored report by rebuilding it.
 - **`pricing.py`** — Per-model token→USD rates (Groq pricing; unknown models → $0).
 - **`exporter.py`** — Renders a completed run as Markdown.
 
-**Migrations (`alembic/versions/`)** — schema evolves across 13 numbered
+**Migrations (`alembic/versions/`)** — schema evolves across 14 numbered
 migrations, from `0001_initial_schema` through `0014_swaps`
 (adding AI insights, human scores, agent versions, domain context,
 per-dimension scores and token tracking, judge rubrics, the run config hash,

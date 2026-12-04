@@ -127,7 +127,8 @@ async def import_outputs(
             category=row.category,
             position=position,
         )
-        for position, row in enumerate(parsed.rows)
+        # From 1, as cases typed in and the seeds are numbered.
+        for position, row in enumerate(parsed.rows, start=1)
     ]
     db.add_all(cases)
     await db.flush()
