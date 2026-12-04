@@ -160,6 +160,95 @@ class ImportResult(BaseModel):
     candidate_run_id: UUID | None = None
 
 
+# --- Swaps ---
+
+
+class SwapCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    baseline_run_id: UUID
+    candidate_run_id: UUID
+    # The largest drop in pass rate the user will accept, in percentage points.
+    tolerance_pp: float = Field(default=5.0, gt=0, le=100)
+    alpha: float = Field(default=0.05, gt=0, lt=0.5)
+
+
+class SwapMethod(BaseModel):
+    name: Literal["percentile_bootstrap"] = "percentile_bootstrap"
+    resamples: int
+    seed: int
+    unit: Literal["case"] = "case"
+    # True when no case flipped to fail and the lower bound was replaced by the
+    # exact bound for zero events (services/swap_verdict.py).
+    zero_count_guard: bool
+    version: int
+
+
+class SwapFlips(BaseModel):
+    to_pass: int
+    to_fail: int
+
+
+class SwapSignTest(BaseModel):
+    p_value: float
+    # The sign test's own reading. Not called a verdict: a swap has one verdict.
+    reading: Literal["likely_real", "inconclusive", "no_flips"]
+
+
+class SwapResult(BaseModel):
+    """Computed once when the swap is created; never recomputed on read."""
+
+    verdict: Literal["safe", "not_safe", "not_enough_data"]
+    reason: Literal[
+        "lower_bound_above_tolerance",
+        "upper_bound_below_tolerance",
+        "interval_crosses_tolerance",
+        "too_few_cases",
+    ]
+    paired_cases: int
+    # Scored in both runs but errored or unscored on at least one side.
+    excluded_errored: int
+    # In one run's results but not the other's.
+    unpaired: int
+    baseline_pass_rate: float
+    candidate_pass_rate: float
+    # Percentage points, candidate minus baseline over the paired cases.
+    difference_pp: float
+    ci_low_pp: float | None
+    ci_high_pp: float | None
+    ci_level: float
+    method: SwapMethod
+    flips: SwapFlips
+    sign_test: SwapSignTest
+    warnings: list[str] = []
+
+
+class SwapRunSummary(BaseModel):
+    """How one side of a swap is labelled on screen. Read live; not part of the result."""
+
+    id: UUID
+    agent_name: str
+    agent_version: int | None
+    origin: Literal["executed", "rejudged", "imported"]
+    judge_model: str
+    test_set_id: UUID
+    test_set_name: str
+    config_hash: str
+
+
+class SwapRead(BaseModel):
+    id: UUID
+    name: str
+    baseline_run_id: UUID
+    candidate_run_id: UUID
+    tolerance_pp: float
+    alpha: float
+    result: SwapResult
+    report_hash: str | None
+    created_at: datetime
+    baseline: SwapRunSummary | None
+    candidate: SwapRunSummary | None
+
+
 # --- Seed loader ---
 
 
