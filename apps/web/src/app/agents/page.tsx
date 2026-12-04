@@ -9,6 +9,7 @@ import { QueryError } from "@/components/query-error";
 import { RowLink, RowList } from "@/components/row-link";
 import { ListSkeleton } from "@/components/skeleton";
 import { StatStrip } from "@/components/stat-strip";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -71,12 +72,28 @@ export default function AgentsPage() {
                     <span className="font-mono text-[11px] text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">
                       {a.model}
                     </span>
+                    {a.kind === "external" && (
+                      <Badge
+                        variant="outline"
+                        className="px-1.5 py-0 text-[10px]"
+                      >
+                        imported
+                      </Badge>
+                    )}
                   </div>
                   <p className="mt-1.5 text-sm text-muted-foreground line-clamp-1">
-                    {a.system_prompt}
+                    {a.kind === "external"
+                      ? `A label for imported outputs${a.provider ? ` from ${a.provider}` : ""}. EvalLab never calls it.`
+                      : a.system_prompt}
                   </p>
                 </div>
-                <div className="hidden md:flex items-center gap-5 text-xs text-muted-foreground whitespace-nowrap">
+                <div
+                  className={
+                    a.kind === "external"
+                      ? "hidden"
+                      : "hidden md:flex items-center gap-5 text-xs text-muted-foreground whitespace-nowrap"
+                  }
+                >
                   <span>
                     <span className="font-mono tabular-nums text-foreground">
                       {a.temperature.toFixed(1)}

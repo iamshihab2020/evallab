@@ -18,6 +18,7 @@ from src.models import (
     AgentVersion,
     CaseResult,
     CompareInsight,
+    ImportedOutput,
     JudgeRubric,
     Run,
     Study,
@@ -43,12 +44,13 @@ from src.services.exporter import export_run_md
 from src.services.manifest import (
     DEFAULT_PROVIDER,
     RunConfig,
+    agent_provider,
     build_manifest,
     compute_config_hash,
     config_from_manifest,
     diff_config,
 )
-from src.services.runner import execute_rejudge, execute_run
+from src.services.runner import execute_imported, execute_rejudge, execute_run
 from src.services.significance import ALPHA, pass_flip_test
 from src.services.stats import PASS_SCORE, compute_stats
 
@@ -76,6 +78,12 @@ async def start_run(
     agent = await db.get(Agent, body.agent_id)
     if agent is None:
         raise HTTPException(404, "Agent not found")
+    if agent.kind == "external":
+        raise HTTPException(
+            400,
+            f"{agent.name} is a label for imported outputs; EvalLab cannot call it. "
+            "Import new outputs instead, or pick an agent with a prompt.",
+        )
 
     # Resolve which version this run pins to. Default = latest version of the agent.
     if body.agent_version_id is not None:
@@ -164,6 +172,7 @@ async def start_run(
         completed_cases=run.completed_cases,
         errored_cases=run.errored_cases,
         error=run.error,
+        origin="executed",
     )
 
 
@@ -228,6 +237,7 @@ async def list_runs(
             errored_cases=r.Run.errored_cases,
             pass_rate=pass_rates.get(r.Run.id) if r.Run.status == "completed" else None,
             source_run_id=r.Run.source_run_id,
+            origin=r.Run.origin,
         )
         for r in rows
     ]
@@ -274,7 +284,7 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
     if version is not None:
         manifest = build_manifest(
             RunConfig(
-                provider=DEFAULT_PROVIDER,
+                provider=agent_provider(agent),
                 model=version.model,
                 temperature=version.temperature,
                 max_tokens=version.max_tokens,
@@ -307,6 +317,8 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
         errored_cases=run.errored_cases,
         error=run.error,
         source_run_id=run.source_run_id,
+        origin=run.origin,
+        test_set_snapshot_id=run.test_set_snapshot_id,
         test_set_name=test_set.name if test_set else "",
         test_set_domain_context=test_set.domain_context if test_set else None,
         agent_name=agent.name if agent else "",
@@ -627,6 +639,8 @@ async def _run_read(db: AsyncSession, run: Run) -> RunRead:
         errored_cases=run.errored_cases,
         error=run.error,
         source_run_id=run.source_run_id,
+        origin=run.origin,
+        test_set_snapshot_id=run.test_set_snapshot_id,
     )
 
 
@@ -647,7 +661,11 @@ async def retry_run_cases(
     if run.status in ("pending", "running"):
         raise HTTPException(409, "This run is still in progress.")
     _refuse_retired(run.judge_model, "judge")
-    if run.source_run_id is None:
+    if run.origin == "rejudged" and run.source_run_id is None:
+        raise HTTPException(
+            409, "The run this one re-judged has been deleted, so its outputs are gone."
+        )
+    if run.origin == "executed":
         version = (
             await db.get(AgentVersion, run.agent_version_id)
             if run.agent_version_id is not None
@@ -672,6 +690,16 @@ async def retry_run_cases(
         )
     ).all()
     missing = {cid for cid, created in case_rows if cid not in have and created <= run.started_at}
+    if run.origin == "imported":
+        # An import can only score cases the file supplied outputs for.
+        imported_case_ids = set(
+            (
+                await db.scalars(
+                    select(ImportedOutput.test_case_id).where(ImportedOutput.run_id == run_id),
+                )
+            ).all(),
+        )
+        missing &= imported_case_ids
     if run.source_run_id is not None:
         # A re-judge can only score cases the source run has outputs for.
         source_case_ids = set(
@@ -687,7 +715,7 @@ async def retry_run_cases(
     targets = {cr.test_case_id for cr in errored} | missing
     if not targets:
         raise HTTPException(400, "Nothing to retry: every case in this run was scored.")
-    if run.source_run_id is None and any(cr.agent_output is not None for cr in errored):
+    if run.origin == "executed" and any(cr.agent_output is not None for cr in errored):
         # Retrying asks the agent again. Where only the judge failed, a re-judge
         # may already have scored the old output, and would then be compared
         # with a judge score for a different one.
@@ -717,7 +745,11 @@ async def retry_run_cases(
     await db.commit()
     await db.refresh(run)
 
-    if run.source_run_id is not None:
+    # Dispatch on where the outputs came from. An imported run must never reach
+    # execute_run: its agent is a label for a model EvalLab cannot call.
+    if run.origin == "imported":
+        background.add_task(execute_imported, run.id, AsyncSessionLocal, targets)
+    elif run.source_run_id is not None:
         background.add_task(
             execute_rejudge,
             run.id,
@@ -759,8 +791,9 @@ async def rejudge_run(
     if await db.get(JudgeRubric, rubric_id) is None:
         raise HTTPException(400, "judge_rubric_id does not exist")
 
+    source_agent = await db.get(Agent, source.agent_id)
     config = RunConfig(
-        provider=DEFAULT_PROVIDER,
+        provider=agent_provider(source_agent),
         model=version.model,
         temperature=version.temperature,
         max_tokens=version.max_tokens,
@@ -779,6 +812,9 @@ async def rejudge_run(
         config_hash=compute_config_hash(config),
         status="pending",
         source_run_id=source.id,
+        origin="rejudged",
+        # Same outputs over the same cases: the frozen copy carries over.
+        test_set_snapshot_id=source.test_set_snapshot_id,
     )
     db.add(run)
     await db.commit()

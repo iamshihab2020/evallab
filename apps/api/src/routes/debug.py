@@ -32,6 +32,11 @@ async def test_prompt(
         agent = await db.get(Agent, body.agent_id)
         if agent is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Agent not found")
+        if agent.kind == "external":
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"{agent.name} is a label for imported outputs and has no prompt to test.",
+            )
         system = agent.system_prompt
         model = agent.model
         temperature = body.temperature if body.temperature is not None else agent.temperature

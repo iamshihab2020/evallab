@@ -91,10 +91,22 @@ class AgentUpdate(BaseModel):
     max_tokens: int | None = Field(default=None, ge=1, le=8192)
 
 
-class AgentRead(AgentBase):
+class AgentRead(BaseModel):
+    """Not derived from AgentBase on purpose: an external agent (a label for
+    imported outputs) stores an empty prompt and zeros, which AgentBase's input
+    limits would reject. Reads must not fail on rows the API itself wrote."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    name: str
+    system_prompt: str
+    model: str
+    temperature: float
+    max_tokens: int
+    # "prompt": EvalLab can call it. "external": a label; never called.
+    kind: Literal["prompt", "external"] = "prompt"
+    provider: str | None = None
     created_at: datetime
     updated_at: datetime
     current_version: int = 1
@@ -124,6 +136,28 @@ class CSVUploadRowError(BaseModel):
 class CSVUploadResult(BaseModel):
     created: int
     errors: list[CSVUploadRowError] = []
+
+
+# --- Import of two models' outputs ---
+
+
+class ImportRowError(BaseModel):
+    # For JSONL this is the line number; for CSV the row number with the header
+    # counted as row 1.
+    row: int
+    message: str
+
+
+class ImportResult(BaseModel):
+    """All or nothing: either everything was created, or ``errors`` says why not."""
+
+    created: bool
+    errors: list[ImportRowError] = []
+    cases: int = 0
+    test_set_id: UUID | None = None
+    test_set_snapshot_id: UUID | None = None
+    baseline_run_id: UUID | None = None
+    candidate_run_id: UUID | None = None
 
 
 # --- Seed loader ---
@@ -341,6 +375,10 @@ class RunRead(BaseModel):
     error: str | None
     # Set when this run re-judged another run's stored outputs.
     source_run_id: UUID | None = None
+    # executed: the agent was called here. rejudged: another run's outputs were
+    # scored again. imported: the outputs came from a file.
+    origin: Literal["executed", "rejudged", "imported"] = "executed"
+    test_set_snapshot_id: UUID | None = None
 
 
 class RunListItem(BaseModel):
@@ -363,6 +401,7 @@ class RunListItem(BaseModel):
     errored_cases: int
     pass_rate: float | None
     source_run_id: UUID | None = None
+    origin: Literal["executed", "rejudged", "imported"] = "executed"
 
 
 class FailureCluster(BaseModel):

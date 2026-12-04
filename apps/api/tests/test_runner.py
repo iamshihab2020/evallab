@@ -31,6 +31,8 @@ class _FakeRun:
         self.errored_cases = 0
         self.error: str | None = None
         self.completed_at = None
+        self.origin = "executed"
+        self.test_set_snapshot_id: UUID | None = None
 
 
 class _FakeAgent:

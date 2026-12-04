@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, fields
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from src.schemas import RunManifest
@@ -29,6 +29,25 @@ from src.schemas import RunManifest
 # hashed tuple from day one anyway, holding this constant, so that adding a real
 # `provider` column later does not silently re-hash every existing Groq run.
 DEFAULT_PROVIDER = "groq"
+# Hashed as the provider of an imported model when the user named none.
+EXTERNAL_PROVIDER = "external"
+
+
+class _AgentLike(Protocol):
+    kind: str
+    provider: str | None
+
+
+def agent_provider(agent: _AgentLike | None) -> str:
+    """The provider to record for a run's agent.
+
+    An agent EvalLab calls is on Groq. An external agent (imported outputs) is
+    wherever the user said it was, or plain "external" when they did not say:
+    recording "groq" for a model EvalLab never called would be false.
+    """
+    if agent is None or agent.kind != "external":
+        return DEFAULT_PROVIDER
+    return agent.provider or EXTERNAL_PROVIDER
 
 
 @dataclass(frozen=True)

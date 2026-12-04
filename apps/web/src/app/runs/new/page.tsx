@@ -147,14 +147,18 @@ export default function NewRunPage() {
                   <SelectValue placeholder="Pick an agent" />
                 </SelectTrigger>
                 <SelectContent>
-                  {(agents.data ?? []).map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.name}{" "}
-                      <span className="text-muted-foreground ml-1">
-                        — {a.model}
-                      </span>
-                    </SelectItem>
-                  ))}
+                  {/* Labels for imported outputs cannot be called, so they
+                      cannot be run. */}
+                  {(agents.data ?? [])
+                    .filter((a) => a.kind !== "external")
+                    .map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}{" "}
+                        <span className="text-muted-foreground ml-1">
+                          — {a.model}
+                        </span>
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
               {agentId && (versions.data?.length ?? 0) > 1 && (
