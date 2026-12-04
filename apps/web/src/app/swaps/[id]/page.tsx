@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
 import { DetailSkeleton } from "@/components/skeleton";
+import { PlannerNote } from "@/components/swap-planner";
 import { FlipList, ReportProof } from "@/components/swap-report";
 import {
   IntervalBar,
@@ -152,6 +153,8 @@ export default function SwapPage() {
           </ul>
         </section>
       )}
+
+      {r.planner && <PlannerNote plan={r.planner} />}
 
       <section className="rounded-lg border border-border bg-card p-6 space-y-4 fade-up">
         <div className="flex flex-wrap items-baseline justify-between gap-3">

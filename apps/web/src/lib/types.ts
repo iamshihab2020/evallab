@@ -146,6 +146,33 @@ export type SwapResult = {
   // Agent settings besides the model that differ; null when unknown.
   settings_changed: ("system_prompt" | "temperature" | "max_tokens")[] | null;
   cases: SwapCase[];
+  // How small a tolerance these cases could confirm; null with no paired case.
+  planner: SwapPlan | null;
+};
+
+/**
+ * How many paired cases a tolerance needs (planner.py). From GET /swaps/plan
+ * before a swap, and stored in a swap's result with a measured agreement.
+ */
+export type SwapPlan = {
+  tolerance_pp: number;
+  alpha: number;
+  power: number;
+  // Share of paired cases where both models passed or both failed.
+  agreement: number;
+  agreement_source: "assumed" | "measured";
+  // Interval at level 1 - alpha; null when the agreement was assumed.
+  agreement_low: number | null;
+  agreement_high: number | null;
+  cases_needed: number;
+  cases_needed_low: number | null;
+  cases_needed_high: number | null;
+  cases: number | null;
+  enough: boolean | null;
+  // Smallest tolerance, in points, the cases could reliably show as safe.
+  smallest_tolerance_pp: number | null;
+  smallest_tolerance_low_pp: number | null;
+  smallest_tolerance_high_pp: number | null;
 };
 
 export type SwapPinnedRun = {

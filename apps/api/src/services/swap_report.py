@@ -6,7 +6,8 @@ A swap's ``result`` is a pure function of stored data:
 - the frozen snapshot of the cases,
 - the runs' fixed settings (agent version, judge, rubric),
 - ``tolerance_pp`` and ``alpha``,
-- the statistics code, named by ``method.version``.
+- the statistics code, named by ``method.version``, and the case planner
+  (services/planner.py).
 
 No clock, model call or live test case is read, so the server can rebuild the
 result at any time and compare it with the stored one (``verify``).
@@ -23,7 +24,8 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable, Sequence
-from typing import Any
+from dataclasses import asdict
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -38,10 +40,12 @@ from src.schemas import (
     SwapMethod,
     SwapPinned,
     SwapPinnedRun,
+    SwapPlan,
     SwapResult,
     SwapSignTest,
     SwapVerification,
 )
+from src.services import planner
 from src.services.manifest import agent_provider
 from src.services.stats import PASS_SCORE
 from src.services.swap_verdict import METHOD_VERSION, MIN_PAIRED_CASES, decide
@@ -142,6 +146,33 @@ def case_rows(
     return rows
 
 
+def paired(rows: Iterable[SwapCase]) -> list[tuple[bool, bool]]:
+    """(baseline passed, candidate passed) for every case scored on both sides."""
+    return [_PAIR[r.outcome] for r in rows if r.outcome in _PAIR]
+
+
+async def load_rows(
+    db: AsyncSession, baseline: Run, candidate: Run, positions: dict[UUID, int]
+) -> list[SwapCase]:
+    """Both runs' stored case results, as case rows in snapshot order."""
+    results = (
+        await db.scalars(
+            select(CaseResult).where(CaseResult.run_id.in_([baseline.id, candidate.id]))
+        )
+    ).all()
+    return case_rows(
+        (r for r in results if r.run_id == baseline.id),
+        (r for r in results if r.run_id == candidate.id),
+        positions,
+    )
+
+
+def plan_schema(plan: planner.CasePlan, source: Literal["assumed", "measured"]) -> SwapPlan:
+    """The planner's numbers as served and stored."""
+    enough = None if plan.cases is None else plan.cases >= plan.cases_needed
+    return SwapPlan(**asdict(plan), agreement_source=source, enough=enough)
+
+
 def settings_changed(
     baseline: AgentVersion | None, candidate: AgentVersion | None
 ) -> list[str] | None:
@@ -229,11 +260,6 @@ async def build_result(
     The caller has already checked the two runs can be paired (same snapshot,
     judge model and rubric).
     """
-    results = (
-        await db.scalars(
-            select(CaseResult).where(CaseResult.run_id.in_([baseline.id, candidate.id]))
-        )
-    ).all()
     snapshot = await db.get(TestSetSnapshot, baseline.test_set_snapshot_id)
     rubric = await db.get(JudgeRubric, baseline.judge_rubric_id)
     base_pin, base_version = await _pinned_run(db, baseline)
@@ -242,13 +268,10 @@ async def build_result(
     positions = (
         {UUID(c["id"]): c["position"] for c in snapshot.cases} if snapshot is not None else {}
     )
-    rows = case_rows(
-        (r for r in results if r.run_id == baseline.id),
-        (r for r in results if r.run_id == candidate.id),
-        positions,
-    )
-    pairs = [_PAIR[r.outcome] for r in rows if r.outcome in _PAIR]
+    rows = await load_rows(db, baseline, candidate, positions)
+    pairs = paired(rows)
     v = decide(pairs, tolerance_pp=tolerance_pp, alpha=alpha)
+    plan = planner.plan_from_pairs(pairs, tolerance_pp=tolerance_pp, alpha=alpha)
     changed = settings_changed(base_version, cand_version)
     backfilled = bool(snapshot.backfilled) if snapshot is not None else False
 
@@ -286,6 +309,7 @@ async def build_result(
         ),
         settings_changed=changed,
         cases=rows,
+        planner=None if plan is None else plan_schema(plan, "measured"),
     )
     normalized: dict[str, Any] = normalize(result.model_dump(mode="json"))
     return normalized

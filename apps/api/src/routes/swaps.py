@@ -5,7 +5,8 @@ judge model and rubric, and records whether the candidate is no worse than the
 baseline by more than a tolerance (services/swap_verdict.py). The result is
 computed once, here, stored with its ``report_hash``, and never recomputed on
 read. ``/verify`` rebuilds it on request to prove nothing under it changed
-(services/swap_report.py).
+(services/swap_report.py). ``/plan`` says, before a swap, how many paired cases
+a tolerance needs (services/planner.py).
 """
 
 from __future__ import annotations
@@ -32,12 +33,13 @@ from src.models import (
 from src.schemas import (
     SwapCreate,
     SwapFlipCase,
+    SwapPlan,
     SwapRead,
     SwapResult,
     SwapRunSummary,
     SwapVerification,
 )
-from src.services import swap_report
+from src.services import planner, swap_report
 
 router = APIRouter(prefix="/swaps", tags=["swaps"], dependencies=[Depends(verify_api_key)])
 
@@ -174,6 +176,42 @@ async def list_swaps(db: AsyncSession = Depends(get_db)) -> list[SwapRead]:
         db, [rid for s in swaps for rid in (s.baseline_run_id, s.candidate_run_id)]
     )
     return [_read(s, summaries) for s in swaps]
+
+
+# Declared before /{swap_id}, which would otherwise read "plan" as an id.
+@router.get("/plan", response_model=SwapPlan)
+async def plan_swap(
+    tolerance_pp: float = Query(5.0, gt=0, le=100),
+    alpha: float = Query(0.05, gt=0, lt=0.5),
+    agreement: float = Query(planner.DEFAULT_AGREEMENT, ge=0, le=1),
+    cases: int | None = Query(None, ge=0),
+    baseline_run_id: UUID | None = None,
+    candidate_run_id: UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> SwapPlan:
+    """How many paired cases a tolerance needs, before a swap is made.
+
+    With both run ids, the agreement and the case count are measured from the
+    two runs' paired results, as the swap would pair them, and replace the
+    ``agreement`` and ``cases`` given.
+    """
+    if (baseline_run_id is None) != (candidate_run_id is None):
+        raise HTTPException(400, "Give both run ids, or neither.")
+    if baseline_run_id is not None and candidate_run_id is not None:
+        baseline = await db.get(Run, baseline_run_id)
+        candidate = await db.get(Run, candidate_run_id)
+        if baseline is None or candidate is None:
+            raise HTTPException(404, "Run not found")
+        # Runs on different snapshots cannot form a swap, so nothing is measured.
+        if baseline.test_set_snapshot_id == candidate.test_set_snapshot_id:
+            rows = await swap_report.load_rows(db, baseline, candidate, {})
+            measured = planner.plan_from_pairs(
+                swap_report.paired(rows), tolerance_pp=tolerance_pp, alpha=alpha
+            )
+            if measured is not None:
+                return swap_report.plan_schema(measured, "measured")
+    assumed = planner.plan(tolerance_pp=tolerance_pp, alpha=alpha, agreement=agreement, cases=cases)
+    return swap_report.plan_schema(assumed, "assumed")
 
 
 @router.get("/{swap_id}", response_model=SwapRead)

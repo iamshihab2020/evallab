@@ -234,6 +234,36 @@ class SwapCase(BaseModel):
     outcome: SwapCaseOutcome
 
 
+class SwapPlan(BaseModel):
+    """How many paired cases a tolerance needs (services/planner.py).
+
+    Served by ``GET /swaps/plan`` before a swap, and stored in a swap's result
+    with the agreement measured from its paired cases.
+    """
+
+    tolerance_pp: float
+    alpha: float
+    power: float
+    # Share of paired cases where both models passed or both failed.
+    agreement: float
+    agreement_source: Literal["assumed", "measured"]
+    # Wilson interval at level 1 - alpha; None when the agreement was assumed.
+    agreement_low: float | None
+    agreement_high: float | None
+    # Paired cases needed at that agreement, and at the ends of its interval.
+    cases_needed: int
+    cases_needed_low: int | None
+    cases_needed_high: int | None
+    # The paired cases there are, when known, and whether they are enough.
+    cases: int | None
+    enough: bool | None
+    # The smallest tolerance, in points, those cases could reliably show as
+    # safe if the two models were equally good; None below 10 cases.
+    smallest_tolerance_pp: float | None
+    smallest_tolerance_low_pp: float | None
+    smallest_tolerance_high_pp: float | None
+
+
 class SwapResult(BaseModel):
     """Computed once when the swap is created; never recomputed on read.
 
@@ -271,6 +301,8 @@ class SwapResult(BaseModel):
     # settings are no longer stored.
     settings_changed: list[str] | None
     cases: list[SwapCase]
+    # How small a tolerance these cases could confirm; None with no paired case.
+    planner: SwapPlan | None = None
 
 
 class SwapFlipCase(BaseModel):
