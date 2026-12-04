@@ -142,6 +142,63 @@ export type SwapResult = {
   flips: { to_pass: number; to_fail: number };
   sign_test: { p_value: number; reading: PassFlipTest["verdict"] };
   warnings: string[];
+  pinned: SwapPinned;
+  // Agent settings besides the model that differ; null when unknown.
+  settings_changed: ("system_prompt" | "temperature" | "max_tokens")[] | null;
+  cases: SwapCase[];
+};
+
+export type SwapPinnedRun = {
+  run_id: string;
+  config_hash: string;
+  origin: RunOrigin;
+  provider: string;
+  model: string | null;
+};
+
+/** What the result was computed from, fixed when the swap was made. */
+export type SwapPinned = {
+  baseline: SwapPinnedRun;
+  candidate: SwapPinnedRun;
+  snapshot_id: string;
+  snapshot_content_hash: string;
+  snapshot_backfilled: boolean;
+  judge_model: string;
+  judge_rubric_version: number | null;
+  tolerance_pp: number;
+  alpha: number;
+};
+
+export type SwapCaseOutcome =
+  "both_pass" | "both_fail" | "to_fail" | "to_pass" | "excluded" | "unpaired";
+
+export type SwapCase = {
+  position: number | null;
+  case_id: string;
+  baseline_score: number | null;
+  candidate_score: number | null;
+  outcome: SwapCaseOutcome;
+};
+
+export type SwapFlipCase = {
+  position: number | null;
+  case_id: string;
+  outcome: "to_fail" | "to_pass";
+  baseline_score: number | null;
+  candidate_score: number | null;
+  input: string | null;
+  category: string | null;
+};
+
+export type SwapVerification = {
+  status: "matches" | "differs" | "method_changed";
+  matches: boolean;
+  stored_hash: string | null;
+  recomputed_hash: string;
+  stored_method_version: number;
+  current_method_version: number;
+  changed: string[];
+  changed_cases: number[];
 };
 
 export type SwapRunSummary = {
@@ -167,6 +224,8 @@ export type Swap = {
   created_at: string;
   baseline: SwapRunSummary | null;
   candidate: SwapRunSummary | null;
+  // Filled on a single swap only, not in the list.
+  flip_cases: SwapFlipCase[];
 };
 
 // --- Seed ---

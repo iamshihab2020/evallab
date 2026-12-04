@@ -118,7 +118,7 @@ def test_import_creates_cases_snapshot_two_external_runs_and_outputs(import_env:
 
     cases = db.of(models.TestCase)
     assert [c.input for c in cases] == ["question 0", "question 1", "question 2"]
-    assert [c.position for c in cases] == [0, 1, 2]
+    assert [c.position for c in cases] == [1, 2, 3]
 
     (snapshot,) = db.of(models.TestSetSnapshot)
     assert snapshot.domain_context == "Support bot"

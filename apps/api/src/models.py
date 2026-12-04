@@ -411,6 +411,7 @@ class Swap(Base):
     tolerance_pp: Mapped[float] = mapped_column(nullable=False, default=5.0)
     alpha: Mapped[float] = mapped_column(nullable=False, default=0.05)
     result: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
-    # Filled by the decision report (a later stage).
+    # sha256 over the canonical bytes of ``result`` (services/swap_report.py),
+    # set when the swap is created. Nullable only because the column predates it.
     report_hash: Mapped[str | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
