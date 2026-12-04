@@ -136,7 +136,7 @@ Reproduce the tables with `uv run python scripts/judge_study.py report` (see [Re
 
 **Research.** Storing the first blind score apart from later changes, with the blind setting, so anchoring on the judge's score can be measured rather than bounded; keeping failed attempts rather than replacing them on retry; a second human labeller, to measure inter-human agreement and put the judges' κ in context; judges from different model families, to separate self-preference from leniency; more cases per agent, so per-test-set verdicts have the power to decide; and cases sampled from real traffic.
 
-**Product (the SaaS path).** Bring-your-own-key for multiple providers; an eval gate in CI that fails a build when a prompt change drops the pass rate, with the sign test deciding what counts as a drop; a durable job queue; accounts and workspaces; dataset versioning, so a config hash also pins the cases; and lighter polling with pagination.
+**Product (the SaaS path).** Bring-your-own-key for multiple providers; an eval gate in CI that fails a build when a prompt change drops the pass rate, with the sign test deciding what counts as a drop; a durable job queue; accounts and workspaces; and lighter polling with pagination.
 
 ---
 
@@ -330,7 +330,7 @@ Edit a prompt six times and last month's run still shows which text produced its
 
 The judge rubric is versioned the same way. It lives in a `judge_rubrics` table, every run pins `judge_rubric_id`, and rubrics are append-only (`POST /rubrics` creates the next version, and there is no PUT or DELETE). The compare endpoint refuses two runs judged by different rubric versions, because their scores aren't on the same scale.
 
-Every run also records a manifest: the nine fields that produced it (provider, model, temperature, max_tokens, agent version, judge provider, judge model, rubric version, test set) and a sha256 `config_hash` over them. Compare reports exactly which fields differ, so an A/B that changed two things at once says so. The hash covers configuration only. Test cases are still editable, so a matching hash means the same setup and not necessarily the same cases.
+Every run also records a manifest: the ten fields that produced it (provider, model, temperature, max_tokens, agent version, judge provider, judge model, rubric version, test set, and a frozen snapshot of the test set's cases) and a sha256 `config_hash` over them. Compare reports exactly which fields differ, so an A/B that changed two things at once says so. Because the snapshot is hashed, a matching hash means the same setup and the same cases. Runs from before snapshots existed point at a snapshot rebuilt from the cases as they stood when it was added, and say so.
 
 ### Token tracking: per call, per role
 

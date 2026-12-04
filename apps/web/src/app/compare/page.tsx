@@ -545,6 +545,7 @@ const CONFIG_FIELD_LABEL: Record<string, string> = {
   judge_rubric_version: "rubric",
   test_set_id: "test set",
   test_set: "test set",
+  test_set_snapshot_id: "cases",
 };
 
 const configFieldLabel = (field: string) =>

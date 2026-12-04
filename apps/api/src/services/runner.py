@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -56,6 +56,32 @@ class _JudgeSetup:
 
 def _error_text(exc: Exception) -> str:
     return f"{type(exc).__name__}: {str(exc)[:500]}"
+
+
+@dataclass(frozen=True)
+class _FrozenCases:
+    """A run's snapshot: case text by id, in position order, and the context."""
+
+    cases: dict[UUID, tuple[str, str]]
+    domain_context: str | None
+
+
+async def _frozen_cases(db: AsyncSession, run: Run) -> _FrozenCases | None:
+    """The cases the run pinned, or None for a run without a snapshot.
+
+    Every run has one since migration 0013; the None path only covers a row
+    written by older code against a database that was not migrated.
+    """
+    if run.test_set_snapshot_id is None:
+        return None
+    snapshot = await db.get(TestSetSnapshot, run.test_set_snapshot_id)
+    if snapshot is None:
+        return None
+    ordered = sorted(snapshot.cases, key=lambda c: c["position"])
+    return _FrozenCases(
+        cases={UUID(c["id"]): (c["input"], c["expected_behavior"]) for c in ordered},
+        domain_context=snapshot.domain_context,
+    )
 
 
 async def _judge_into(
@@ -217,10 +243,21 @@ async def execute_run(
                 await db.commit()
                 return
 
-            cases = list(test_set.cases)
+            # Score the frozen copy, not today's rows: a case edited after the
+            # run started must not change what the run (or its retry) measures.
+            frozen = await _frozen_cases(db, run)
+            live_ids = {c.id for c in test_set.cases}
+            if frozen is not None:
+                # A case deleted since the snapshot cannot hold a result row
+                # (case_results references test_cases), so it is skipped.
+                texts = {cid: t for cid, t in frozen.cases.items() if cid in live_ids}
+                domain_context = frozen.domain_context
+            else:
+                texts = {c.id: (c.input, c.expected_behavior) for c in test_set.cases}
+                domain_context = test_set.domain_context
             if only_case_ids is not None:
-                cases = [c for c in cases if c.id in only_case_ids]
-            if not cases:
+                texts = {cid: t for cid, t in texts.items() if cid in only_case_ids}
+            if not texts:
                 # POST /runs refuses empty test sets; this guards a set emptied
                 # between the request and the background task starting.
                 run.status = "failed"
@@ -231,19 +268,19 @@ async def execute_run(
             scored_before = run.completed_cases - run.errored_cases
             run.status = "running"
             if only_case_ids is None:
-                run.total_cases = len(cases)
+                run.total_cases = len(texts)
             await db.commit()
 
             setup = _JudgeSetup(
                 judge_model=run.judge_model,
                 judge_template=rubric.system_template,
-                domain_context=test_set.domain_context,
+                domain_context=domain_context,
             )
             agent_system = version.system_prompt
             agent_model = version.model
             agent_temp = version.temperature
             agent_max_tokens = version.max_tokens
-            payloads = {c.id: (c.input, c.expected_behavior) for c in cases}
+            payloads = texts
 
         async def process(case_id: UUID) -> tuple[dict[str, object], str | None]:
             case_input, expected = payloads[case_id]
@@ -308,15 +345,6 @@ class _StoredOutput:
 _OutputLoader = Callable[[AsyncSession, Run], Awaitable[dict[UUID, _StoredOutput] | str]]
 
 
-async def _domain_context(db: AsyncSession, run: Run, test_set: TestSet) -> str | None:
-    """The domain context the judge sees: the frozen copy when the run has one."""
-    if run.test_set_snapshot_id is not None:
-        snapshot = await db.get(TestSetSnapshot, run.test_set_snapshot_id)
-        if snapshot is not None:
-            return snapshot.domain_context
-    return test_set.domain_context
-
-
 async def _judge_stored(
     run_id: UUID,
     db_factory: SessionFactory,
@@ -349,11 +377,24 @@ async def _judge_stored(
                 await db.commit()
                 return
 
+            frozen = await _frozen_cases(db, run)
             outputs = {
                 case_id: out
                 for case_id, out in loaded.items()
                 if only_case_ids is None or case_id in only_case_ids
             }
+            if frozen is not None:
+                # The judge reads the case text the run pinned, not today's.
+                outputs = {
+                    case_id: replace(
+                        out,
+                        case_input=frozen.cases[case_id][0],
+                        expected=frozen.cases[case_id][1],
+                    )
+                    if case_id in frozen.cases
+                    else out
+                    for case_id, out in outputs.items()
+                }
             scored_before = run.completed_cases - run.errored_cases
             run.status = "running"
             if only_case_ids is None:
@@ -363,7 +404,9 @@ async def _judge_stored(
             setup = _JudgeSetup(
                 judge_model=run.judge_model,
                 judge_template=rubric.system_template,
-                domain_context=await _domain_context(db, run, test_set),
+                domain_context=(
+                    frozen.domain_context if frozen is not None else test_set.domain_context
+                ),
             )
 
         async def process(case_id: UUID) -> tuple[dict[str, object], str | None]:

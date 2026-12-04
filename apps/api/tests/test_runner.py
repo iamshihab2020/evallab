@@ -418,3 +418,61 @@ async def test_rejudge_scores_stored_outputs_without_calling_the_agent() -> None
     # Agent tokens were not spent by this run, so none are recorded.
     assert scored.get("agent_input_tokens") is None
     assert "no agent output" in by_case[cases[2].id]["error"]
+
+
+class _SnapshotSession(_FakeSession):
+    """A run with a snapshot whose text differs from today's cases."""
+
+    def __init__(self, run: _FakeRun, test_set: _FakeTestSet, snapshot: Any) -> None:
+        super().__init__(run, test_set)
+        self._snapshot = snapshot
+
+    async def get(self, model: Any, _id: Any) -> Any:
+        from src.models import TestSetSnapshot
+
+        if model is TestSetSnapshot:
+            return self._snapshot
+        return await super().get(model, _id)
+
+
+@pytest.mark.asyncio
+async def test_run_scores_the_frozen_cases_not_todays_rows() -> None:
+    from types import SimpleNamespace
+
+    run = _FakeRun(uuid4())
+    run.test_set_snapshot_id = uuid4()
+    ts = _FakeTestSet(n=2)
+    ts.domain_context = "edited context"
+    deleted_since = uuid4()
+    snapshot = SimpleNamespace(
+        domain_context="frozen context",
+        cases=[
+            {"id": str(c.id), "position": i, "input": f"frozen {i}", "expected_behavior": "x"}
+            for i, c in enumerate(ts.cases)
+        ]
+        # In the snapshot but deleted from the test set since: no result row
+        # can reference it, so it is skipped rather than crashing the run.
+        + [{"id": str(deleted_since), "position": 9, "input": "gone", "expected_behavior": "x"}],
+    )
+    sess = _SnapshotSession(run, ts, snapshot)
+    asked: list[str] = []
+    contexts: list[str | None] = []
+
+    async def fake_call_llm(**kw: Any) -> tuple[str, int, dict[str, int]]:
+        asked.append(kw["user"])
+        return "out", 10, {"prompt_tokens": 1, "completion_tokens": 1}
+
+    async def fake_judge(**kw: Any) -> Any:
+        contexts.append(kw["domain_context"])
+        return await _ok_judge_returning(4)(**kw)
+
+    with (
+        patch("src.services.runner.call_llm", fake_call_llm),
+        patch("src.services.runner.judge_response", fake_judge),
+    ):
+        await runner_mod.execute_run(run.id, _factory_for(sess))
+
+    assert sorted(asked) == ["frozen 0", "frozen 1"]
+    assert set(contexts) == {"frozen context"}
+    assert run.total_cases == 2
+    assert run.status == "completed"

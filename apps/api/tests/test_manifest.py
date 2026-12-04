@@ -30,6 +30,7 @@ from src.services.manifest import (
 AGENT_VERSION_ID = UUID("11111111-1111-4111-8111-111111111111")
 JUDGE_RUBRIC_ID = UUID("22222222-2222-4222-8222-222222222222")
 TEST_SET_ID = UUID("33333333-3333-4333-8333-333333333333")
+SNAPSHOT_ID = UUID("77777777-7777-4777-8777-777777777777")
 
 KNOWN = RunConfig(
     provider="groq",
@@ -41,12 +42,20 @@ KNOWN = RunConfig(
     judge_model="llama-3.3-70b-versatile",
     judge_rubric_id=JUDGE_RUBRIC_ID,
     test_set_id=TEST_SET_ID,
+    test_set_snapshot_id=SNAPSHOT_ID,
 )
 
 # Recomputing this to make a failing test pass defeats the test. If it breaks,
 # the question is whether the hash definition *should* have changed — and if it
 # should, existing rows need a re-hash migration.
-PINNED_HASH = "d4b7f19d8585acd94e4d43354d0ddc9998d512fc25595b21bcb9dedc12d59479"
+#
+# Changed once, on purpose: migration 0013 added test_set_snapshot_id as a tenth
+# field and re-hashed every run. This digest was computed by hand from the
+# documented payload (the nine lines below plus the snapshot line), not by
+# running the code under test.
+PINNED_HASH = "e15d6cd6f3de3b620792117155c53c01034a5fae6815238b1b539e2a9103ac43"
+# The nine-field digest of the same config, as migration 0008 computed it.
+PINNED_HASH_V1 = "d4b7f19d8585acd94e4d43354d0ddc9998d512fc25595b21bcb9dedc12d59479"
 
 
 def test_known_tuple_hashes_to_the_pinned_digest() -> None:
@@ -64,7 +73,15 @@ def test_field_order_matches_the_prd() -> None:
         "judge_model",
         "judge_rubric_id",
         "test_set_id",
+        "test_set_snapshot_id",
     )
+
+
+def test_payload_keeps_the_first_nine_lines_of_the_old_hash() -> None:
+    """The tenth field was appended, so the first nine lines did not move."""
+    lines = config_payload(KNOWN).splitlines()
+    assert len(lines) == 10
+    assert lines[-1] == f"test_set_snapshot_id={SNAPSHOT_ID}"
 
 
 def test_identical_configs_hash_identically() -> None:
@@ -85,6 +102,7 @@ def test_identical_configs_hash_identically() -> None:
         ("judge_model", "llama-3.1-8b-instant"),
         ("judge_rubric_id", UUID("55555555-5555-4555-8555-555555555555")),
         ("test_set_id", UUID("66666666-6666-4666-8666-666666666666")),
+        ("test_set_snapshot_id", UUID("88888888-8888-4888-8888-888888888888")),
     ],
 )
 def test_every_hashed_field_changes_the_hash(field: str, value: object) -> None:
@@ -162,5 +180,42 @@ def test_migration_0008_hashes_identically_to_the_live_implementation() -> None:
 
     frozen_hash = module["_config_hash"]
     assert callable(frozen_hash)
+    # 0008 is frozen at nine fields and must keep producing the old digest.
+    values = {name: getattr(KNOWN, name) for name in HASHED_FIELDS[:9]}
+    assert frozen_hash(values) == PINNED_HASH_V1
+
+
+def _load_migration(name: str) -> dict[str, object]:
+    path = pathlib.Path(__file__).resolve().parents[1] / "alembic" / "versions" / name
+    module: dict[str, object] = {}
+    exec(compile(ast.parse(path.read_text(encoding="utf-8")), str(path), "exec"), module)
+    return module
+
+
+def test_migration_0013_hashes_identically_to_the_live_implementation() -> None:
+    """The re-hash must produce what start_run produces for new runs."""
+    module = _load_migration("0013_frozen_cases.py")
     values = {name: getattr(KNOWN, name) for name in HASHED_FIELDS}
-    assert frozen_hash(values) == PINNED_HASH
+    frozen_hash = module["_config_hash"]
+    frozen_hash_v1 = module["_config_hash_v1"]
+    assert callable(frozen_hash) and callable(frozen_hash_v1)
+    assert frozen_hash(values) == PINNED_HASH == compute_config_hash(KNOWN)
+    # Its downgrade path rebuilds the nine-field hash exactly as 0008 did.
+    assert frozen_hash_v1(values) == PINNED_HASH_V1
+
+
+def test_migration_0013_provider_rule_matches_the_live_one() -> None:
+    from types import SimpleNamespace
+
+    from src.services.manifest import agent_provider
+
+    frozen = _load_migration("0013_frozen_cases.py")["_provider"]
+    assert callable(frozen)
+    for kind, provider in (
+        ("prompt", None),
+        ("prompt", "openai"),
+        ("external", None),
+        ("external", "openai"),
+    ):
+        live = agent_provider(SimpleNamespace(kind=kind, provider=provider))  # type: ignore[arg-type]
+        assert frozen(kind, provider) == live

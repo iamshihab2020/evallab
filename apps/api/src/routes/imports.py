@@ -162,6 +162,7 @@ async def import_outputs(
             judge_model=judge,
             judge_rubric_id=rubric.id,
             test_set_id=test_set.id,
+            test_set_snapshot_id=snapshot.id,
         )
         run = Run(
             test_set_id=test_set.id,

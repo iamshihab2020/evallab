@@ -827,7 +827,7 @@ function ErrorGroup({
 }
 
 /**
- * The nine fields that make up `config_hash` (PRD D3), collapsed by default.
+ * The ten fields that make up `config_hash` (PRD D3), collapsed by default.
  *
  * Rendered as the raw field names rather than prettified labels on purpose: these
  * are the exact keys that go into the digest, and someone comparing two runs is
@@ -858,6 +858,15 @@ function RunConfiguration({ manifest }: { manifest: RunManifest }) {
           : undefined,
     },
     { field: "test_set_id", value: manifest.test_set_id },
+    {
+      field: "test_set_snapshot_id",
+      value: manifest.test_set_snapshot_id ?? "—",
+      note: manifest.snapshot_content_hash
+        ? `cases ${manifest.snapshot_content_hash.slice(0, 12)}${
+            manifest.snapshot_backfilled ? ", backfilled" : ""
+          }`
+        : undefined,
+    },
   ];
 
   return (
@@ -873,15 +882,21 @@ function RunConfiguration({ manifest }: { manifest: RunManifest }) {
         </CollapsibleTrigger>
         <CollapsibleContent className="px-4 pb-4 space-y-3">
           <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
-            These nine fields are hashed into{" "}
+            These ten fields are hashed into{" "}
             <span className="font-mono text-foreground">
               {manifest.config_hash_short}
             </span>
-            . Two runs are directly comparable when this hash differs only in
-            the dimension under test. It covers configuration, not dataset
-            contents — test-set cases are still editable, so a matching hash
-            means <em>same setup</em>, not <em>same cases</em>.
+            . The last one is a frozen copy of the cases, so a matching hash
+            means <em>same setup and same cases</em>. Two runs are directly
+            comparable when this hash differs only in the dimension under test.
           </p>
+          {manifest.snapshot_backfilled && (
+            <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
+              This run is older than case pinning. Its copy of the cases was
+              rebuilt later from the cases as they stood then, so if one was
+              edited in between, the run saw a different version.
+            </p>
+          )}
           <dl className="divide-y divide-border/60 border-y border-border/60">
             {rows.map((r) => (
               <div
@@ -905,6 +920,12 @@ function RunConfiguration({ manifest }: { manifest: RunManifest }) {
           <p className="font-mono text-[10px] text-muted-foreground break-all">
             {manifest.config_hash}
           </p>
+          {manifest.config_hash_v1 && (
+            <p className="font-mono text-[10px] text-muted-foreground break-all">
+              <span className="font-sans">Earlier nine-field hash: </span>
+              {manifest.config_hash_v1}
+            </p>
+          )}
         </CollapsibleContent>
       </Collapsible>
     </section>

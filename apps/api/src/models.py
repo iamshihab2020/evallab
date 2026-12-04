@@ -220,13 +220,18 @@ class Run(Base):
     origin: Mapped[str] = mapped_column(
         nullable=False, default="executed", server_default="executed"
     )
-    # Nullable until every run has one (a later stage backfills and enforces it).
-    test_set_snapshot_id: Mapped[UUID | None] = mapped_column(
+    # The frozen copy of the cases this run scored. NOT NULL since migration
+    # 0013, which backfilled one for every earlier run. It is the tenth field of
+    # the config hash.
+    test_set_snapshot_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("test_set_snapshots.id"),
-        nullable=True,
+        nullable=False,
         index=True,
     )
+    # The nine-field config hash from before the snapshot joined the hash. Set
+    # only on runs that existed when migration 0013 ran.
+    config_hash_v1: Mapped[str | None] = mapped_column(nullable=True)
 
 
 class CompareInsight(Base):
