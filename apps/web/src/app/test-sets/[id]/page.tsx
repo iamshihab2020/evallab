@@ -1,7 +1,12 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  CopyButton,
+  CopyButtonIcon,
+} from "@animate-ui/react/primitives/buttons/copy";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Copy, Download } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,6 +15,9 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { PageHeader } from "@/components/page-header";
+import { SegmentedControl } from "@/components/segmented-control";
+import { QueryError } from "@/components/query-error";
+import { DetailSkeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -48,7 +56,7 @@ export default function TestSetDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: detailKey(id),
     queryFn: () => api<TestSetDetail>(`/api/v1/test-sets/${id}`),
   });
@@ -65,15 +73,13 @@ export default function TestSetDetailPage() {
   });
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+    return <DetailSkeleton />;
   }
-  if (error || !data) {
+  if (error)
     return (
-      <p className="text-sm text-destructive">
-        Failed to load test set{error ? `: ${error.message}` : ""}.
-      </p>
+      <QueryError error={error} what="test set" onRetry={() => refetch()} />
     );
-  }
+  if (!data) return null;
 
   return (
     <div>
@@ -109,7 +115,7 @@ export default function TestSetDetailPage() {
       <div className="space-y-6">
         {data.domain_context && (
           <div className="rounded-lg border border-border bg-card p-5 space-y-2 fade-up">
-            <p className="eyebrow-muted">Domain context</p>
+            <h2 className="eyebrow">Domain context</h2>
             <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
               {data.domain_context}
             </p>
@@ -174,107 +180,87 @@ function CasesView({
     <section className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
-          <p className="eyebrow-muted">Cases</p>
-          <div className="inline-flex border border-border/60 overflow-hidden text-[10px] font-mono uppercase tracking-widest">
-            <button
-              type="button"
-              onClick={() => setView("table")}
-              className={`px-3 py-1 transition-colors ${
-                view === "table"
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Table
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("csv")}
-              className={`px-3 py-1 transition-colors border-l border-border/60 ${
-                view === "csv"
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              CSV
-            </button>
-          </div>
+          <h2 className="text-sm font-medium">Cases</h2>
+          <SegmentedControl
+            label="How to show the cases"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "table", label: "Table" },
+              { value: "csv", label: "CSV" },
+            ]}
+          />
         </div>
         <div className="flex gap-2">
           <AddCaseDialog testSetId={testSetId} />
           <UploadCsvDialog testSetId={testSetId} />
           <Button
-            variant="mono"
-            size="sm"
+            variant="outline"
             onClick={downloadCsv}
             disabled={cases.length === 0}
           >
-            ↓ Download CSV
+            <Download aria-hidden className="h-3.5 w-3.5" />
+            Download CSV
           </Button>
         </div>
       </div>
 
       {cases.length === 0 ? (
-        <div className="border border-dashed border-border/60 p-8 text-center text-sm text-muted-foreground">
-          No cases yet. Add one or upload a CSV.
+        <div className="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+          No cases yet. Add one, or upload a CSV to add many at once.
         </div>
       ) : view === "csv" ? (
-        <div className="border border-border/60 bg-card/40">
-          <div className="flex items-center justify-between px-4 py-2 border-b border-border/60 bg-card">
-            <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-              {cases.length} rows · UTF-8 · 3 columns
+        <div className="fade-up overflow-hidden rounded-lg border border-border bg-card">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2">
+            <span className="text-xs text-muted-foreground">
+              {cases.length} rows, 3 columns, UTF-8
             </span>
-            <button
-              type="button"
-              onClick={() => navigator.clipboard.writeText(csvText)}
-              className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground hover:text-foreground"
+            <CopyButton
+              content={csvText}
+              className="inline-flex items-center gap-1.5 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
+              <CopyButtonIcon
+                icon={<Copy className="h-3.5 w-3.5" />}
+                copiedIcon={<Check className="h-3.5 w-3.5" />}
+              />
               Copy
-            </button>
+            </CopyButton>
           </div>
           <pre className="overflow-auto p-4 text-xs font-mono leading-relaxed max-h-[600px] whitespace-pre">
             {csvText}
           </pre>
         </div>
       ) : (
-        <div className="border border-border/60">
+        <div className="fade-up overflow-hidden rounded-lg border border-border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-12 font-mono text-[10px] uppercase tracking-widest">
-                  #
-                </TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-widest">
-                  Input
-                </TableHead>
-                <TableHead className="w-32 font-mono text-[10px] uppercase tracking-widest">
-                  Category
-                </TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-widest">
-                  Expected behavior
-                </TableHead>
-                <TableHead className="w-28 text-right font-mono text-[10px] uppercase tracking-widest">
-                  Actions
+                <TableHead className="w-12">#</TableHead>
+                <TableHead>Input</TableHead>
+                <TableHead className="w-32">Category</TableHead>
+                <TableHead>Expected behavior</TableHead>
+                <TableHead className="w-28 text-right">
+                  <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {cases.map((c) => (
                 <TableRow key={c.id}>
-                  <TableCell className="text-muted-foreground font-mono tabular-nums">
+                  <TableCell className="align-top font-mono tabular-nums text-muted-foreground">
                     {c.position}
                   </TableCell>
-                  <TableCell className="max-w-md whitespace-pre-wrap">
+                  <TableCell className="max-w-md align-top whitespace-pre-wrap">
                     {c.input}
                   </TableCell>
-                  <TableCell className="text-muted-foreground font-mono text-xs">
+                  <TableCell className="align-top font-mono text-xs text-muted-foreground">
                     {c.category ?? "—"}
                   </TableCell>
-                  <TableCell className="max-w-md whitespace-pre-wrap text-muted-foreground">
+                  <TableCell className="max-w-md align-top whitespace-pre-wrap text-muted-foreground">
                     {c.expected_behavior}
                   </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-2">
+                  <TableCell className="align-top">
+                    <div className="-mt-1.5 flex justify-end gap-1">
                       <EditCaseDialog testSetId={testSetId} testCase={c} />
                       <DeleteCaseButton testSetId={testSetId} testCase={c} />
                     </div>
@@ -480,7 +466,7 @@ function AddCaseDialog({ testSetId }: { testSetId: string }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline">+ Add case</Button>
+        <Button variant="outline">Add case</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>

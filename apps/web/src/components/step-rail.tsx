@@ -102,7 +102,7 @@ export function StepRail() {
         ) : (
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="primary" size="sm">
-              <Link href="/test-sets/new">+ New</Link>
+              <Link href="/test-sets/new">New</Link>
             </Button>
             <Button
               variant="outline"
@@ -135,9 +135,9 @@ export function StepRail() {
             disabled={tCount === 0}
           >
             {tCount > 0 ? (
-              <Link href="/agents/new">+ New</Link>
+              <Link href="/agents/new">New</Link>
             ) : (
-              <span>+ New</span>
+              <span>New</span>
             )}
           </Button>
         ),

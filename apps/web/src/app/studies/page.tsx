@@ -1,12 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
-import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
+import { RowLink, RowList } from "@/components/row-link";
+import { ListSkeleton } from "@/components/skeleton";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { StudyListItem } from "@/lib/types";
@@ -24,40 +24,41 @@ export default function StudiesPage() {
         blurb="A study pins a set of runs and compares every rater that scored their outputs: the run's judge, other judges that re-scored the same outputs, and you."
       />
       {isLoading ? (
-        <p className="text-sm text-muted-foreground font-mono">Loading…</p>
+        <ListSkeleton rows={2} />
       ) : error ? (
         <QueryError error={error} what="studies" onRetry={() => refetch()} />
       ) : !data || data.length === 0 ? (
         <EmptyState
-          eyebrow="No studies"
-          title="Measure the judge."
-          description="Start one from apps/api with: uv run python scripts/judge_study.py run"
+          title="No studies yet"
+          description={
+            <>
+              A study is started from the command line. In{" "}
+              <code className="font-mono text-xs">apps/api</code>, run{" "}
+              <code className="font-mono text-xs">
+                uv run python scripts/judge_study.py run
+              </code>
+            </>
+          }
         />
       ) : (
-        <ul className="rounded-lg border border-border bg-card divide-y divide-border overflow-hidden fade-up">
+        <RowList>
           {data.map((s) => (
-            <li key={s.id}>
-              <Link
-                href={`/studies/${s.id}`}
-                className="group flex items-center gap-6 px-5 py-4 hover:bg-secondary/40 transition-colors"
-              >
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium truncate">{s.name}</p>
-                  {s.question && (
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {s.question}
-                    </p>
-                  )}
-                  <p className="mt-1.5 text-xs text-muted-foreground font-mono">
-                    {s.run_count} {s.run_count === 1 ? "run" : "runs"} ·{" "}
-                    {formatDateTime(s.created_at)}
+            <RowLink key={s.id} href={`/studies/${s.id}`}>
+              <div className="flex-1 min-w-0">
+                <p className="font-medium truncate">{s.name}</p>
+                {s.question && (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {s.question}
                   </p>
-                </div>
-                <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
-              </Link>
-            </li>
+                )}
+                <p className="mt-1.5 text-xs text-muted-foreground font-mono">
+                  {s.run_count} {s.run_count === 1 ? "run" : "runs"}, started{" "}
+                  {formatDateTime(s.created_at)}
+                </p>
+              </div>
+            </RowLink>
           ))}
-        </ul>
+        </RowList>
       )}
     </div>
   );

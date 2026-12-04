@@ -1,13 +1,14 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { QueryError } from "@/components/query-error";
+import { RowLink, RowList } from "@/components/row-link";
+import { ListSkeleton } from "@/components/skeleton";
 import { StatStrip } from "@/components/stat-strip";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -16,9 +17,8 @@ import type { SeedLoadResult, TestSet } from "@/lib/types";
 
 export default function TestSetsPage() {
   const queryClient = useQueryClient();
-  const router = useRouter();
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["test-sets"],
     queryFn: () => api<TestSet[]>("/api/v1/test-sets"),
   });
@@ -42,25 +42,22 @@ export default function TestSetsPage() {
     <div>
       <PageHeader
         title="Test sets"
-        blurb="Lists of inputs + expected behaviors used to score agents."
+        blurb="Lists of inputs, each with the behaviour it should get. Runs score agents against them."
         action={
           <Button asChild variant="primary">
-            <Link href="/test-sets/new">+ New test set</Link>
+            <Link href="/test-sets/new">New test set</Link>
           </Button>
         }
       />
 
       {isLoading ? (
-        <p className="text-sm text-muted-foreground font-mono">Loading…</p>
+        <ListSkeleton />
       ) : error ? (
-        <p className="text-sm text-destructive">
-          Failed to load: {error.message}
-        </p>
+        <QueryError error={error} what="test sets" onRetry={() => refetch()} />
       ) : data && data.length === 0 ? (
         <EmptyState
-          eyebrow="Empty"
-          title="Nothing to score yet"
-          description="Load the SMS Support demo (30 cases, 2 agents) or build one from scratch."
+          title="No test sets yet"
+          description="Load the SMS support demo (30 cases, 2 agents) or write your own."
           action={
             <div className="flex gap-2 justify-center">
               <Button
@@ -68,10 +65,10 @@ export default function TestSetsPage() {
                 loading={seedMutation.isPending}
                 onClick={() => seedMutation.mutate()}
               >
-                Load demo
+                Load demo data
               </Button>
               <Button asChild variant="outline">
-                <Link href="/test-sets/new">+ New test set</Link>
+                <Link href="/test-sets/new">New test set</Link>
               </Button>
             </div>
           }
@@ -87,37 +84,30 @@ export default function TestSetsPage() {
               { label: "total cases", value: totalCases },
             ]}
           />
-          <ul className="rounded-lg border border-border bg-card divide-y divide-border overflow-hidden fade-up">
+          <RowList>
             {data?.map((ts) => (
-              <li key={ts.id}>
-                <button
-                  type="button"
-                  onClick={() => router.push(`/test-sets/${ts.id}`)}
-                  className="group w-full text-left flex items-center gap-6 px-5 py-4 hover:bg-secondary/40 transition-colors"
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-baseline gap-3">
-                      <span className="font-medium text-base truncate">
-                        {ts.name}
-                      </span>
-                      <span className="text-xs font-mono text-muted-foreground tabular-nums shrink-0">
-                        {ts.case_count} {ts.case_count === 1 ? "case" : "cases"}
-                      </span>
-                    </div>
-                    {ts.description && (
-                      <p className="mt-1 text-sm text-muted-foreground line-clamp-1">
-                        {ts.description}
-                      </p>
-                    )}
+              <RowLink key={ts.id} href={`/test-sets/${ts.id}`}>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-baseline gap-3">
+                    <span className="font-medium text-base truncate">
+                      {ts.name}
+                    </span>
+                    <span className="text-xs font-mono text-muted-foreground tabular-nums shrink-0">
+                      {ts.case_count} {ts.case_count === 1 ? "case" : "cases"}
+                    </span>
                   </div>
-                  <span className="hidden sm:block font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                    {formatDateTime(ts.created_at)}
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
-                </button>
-              </li>
+                  {ts.description && (
+                    <p className="mt-1 text-sm text-muted-foreground line-clamp-1">
+                      {ts.description}
+                    </p>
+                  )}
+                </div>
+                <span className="hidden sm:block font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                  {formatDateTime(ts.created_at)}
+                </span>
+              </RowLink>
             ))}
-          </ul>
+          </RowList>
         </>
       )}
     </div>

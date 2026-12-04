@@ -5,8 +5,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+  --font-serif: var(--font-plex-serif);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -26,6 +27,7 @@
   --color-destructive: var(--destructive);
   --color-better: var(--better);
   --color-worse: var(--worse);
+  --color-warn: var(--warn);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -40,85 +42,95 @@
   --color-card: var(--card);
   --radius-sm: 4px;
   --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
 }
 
-/* Dark — Quiet System */
+/* Dark: graphite, the bench the instrument sits on. Surfaces carry a trace
+   of blue so the data colours read as part of the same system. */
 :root {
-  --background: oklch(0.135 0 0);
-  --foreground: oklch(0.96 0 0);
-  --card: oklch(0.17 0 0);
-  --card-foreground: oklch(0.96 0 0);
-  --popover: oklch(0.17 0 0);
-  --popover-foreground: oklch(0.96 0 0);
-  --primary: oklch(0.96 0 0);
-  --primary-foreground: oklch(0.135 0 0);
-  --secondary: oklch(0.22 0 0);
-  --secondary-foreground: oklch(0.96 0 0);
-  --muted: oklch(0.2 0 0);
-  --muted-foreground: oklch(0.6 0 0);
-  --accent: oklch(0.7 0.13 245);
-  --accent-foreground: oklch(0.96 0 0);
-  --destructive: oklch(0.62 0.22 25);
-  /* Semantic direction of a change: the accent means better, red means worse.
-     Every delta, bar and row tint reads these, never a raw colour. */
+  --background: oklch(0.165 0.012 255);
+  --foreground: oklch(0.955 0.005 255);
+  --card: oklch(0.2 0.013 255);
+  --card-foreground: oklch(0.955 0.005 255);
+  --popover: oklch(0.215 0.014 255);
+  --popover-foreground: oklch(0.955 0.005 255);
+  --primary: oklch(0.955 0.005 255);
+  --primary-foreground: oklch(0.165 0.012 255);
+  --secondary: oklch(0.25 0.014 255);
+  --secondary-foreground: oklch(0.955 0.005 255);
+  --muted: oklch(0.23 0.013 255);
+  --muted-foreground: oklch(0.7 0.015 255);
+  --accent: oklch(0.76 0.115 235);
+  --accent-foreground: oklch(0.165 0.012 255);
+  --destructive: oklch(0.66 0.2 22);
+  /* Direction of a change. The pair is the blue and vermilion of the
+     Okabe-Ito palette used in scientific figures: it stays distinguishable
+     with any form of colour blindness. Every delta, bar and row tint reads
+     these, never a raw colour. */
   --better: var(--accent);
-  --worse: var(--destructive);
-  --border: oklch(1 0 0 / 0.08);
-  --input: oklch(1 0 0 / 0.1);
-  --ring: oklch(0.7 0.13 245);
-  --chart-1: oklch(0.7 0.13 245);
-  --chart-2: oklch(0.85 0 0);
-  --chart-3: oklch(0.62 0 0);
-  --chart-4: oklch(0.4 0 0);
-  --chart-5: oklch(0.62 0.22 25);
+  --worse: oklch(0.72 0.165 50);
+  --warn: oklch(0.8 0.13 85);
+  --border: oklch(0.9 0.03 255 / 0.1);
+  --input: oklch(0.9 0.03 255 / 0.14);
+  --ring: oklch(0.76 0.115 235);
+  --chart-1: oklch(0.76 0.115 235);
+  --chart-2: oklch(0.88 0.005 255);
+  --chart-3: oklch(0.66 0.012 255);
+  --chart-4: oklch(0.44 0.012 255);
+  --chart-5: oklch(0.72 0.165 50);
   --radius: 0.375rem;
-  --sidebar: oklch(0.17 0 0);
-  --sidebar-foreground: oklch(0.96 0 0);
-  --sidebar-primary: oklch(0.96 0 0);
-  --sidebar-primary-foreground: oklch(0.135 0 0);
-  --sidebar-accent: oklch(0.22 0 0);
-  --sidebar-accent-foreground: oklch(0.96 0 0);
-  --sidebar-border: oklch(1 0 0 / 0.08);
-  --sidebar-ring: oklch(0.7 0.13 245);
+  --sidebar: oklch(0.2 0.013 255);
+  --sidebar-foreground: oklch(0.955 0.005 255);
+  --sidebar-primary: oklch(0.955 0.005 255);
+  --sidebar-primary-foreground: oklch(0.165 0.012 255);
+  --sidebar-accent: oklch(0.25 0.014 255);
+  --sidebar-accent-foreground: oklch(0.955 0.005 255);
+  --sidebar-border: oklch(0.9 0.03 255 / 0.1);
+  --sidebar-ring: oklch(0.76 0.115 235);
 }
 
-/* Light — same system, inverted */
+/* Light: the printed figure. Same roles, darker data colours for contrast. */
 .light {
-  --background: oklch(0.99 0 0);
-  --foreground: oklch(0.18 0 0);
+  --background: oklch(0.985 0.003 255);
+  --foreground: oklch(0.23 0.02 255);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0 0);
+  --card-foreground: oklch(0.23 0.02 255);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0 0);
-  --primary: oklch(0.2 0 0);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0 0);
-  --secondary-foreground: oklch(0.18 0 0);
-  --muted: oklch(0.96 0 0);
-  --muted-foreground: oklch(0.45 0 0);
-  --accent: oklch(0.55 0.16 245);
-  --accent-foreground: oklch(0.99 0 0);
-  --destructive: oklch(0.55 0.22 25);
+  --popover-foreground: oklch(0.23 0.02 255);
+  --primary: oklch(0.25 0.02 255);
+  --primary-foreground: oklch(0.985 0.003 255);
+  --secondary: oklch(0.95 0.006 255);
+  --secondary-foreground: oklch(0.23 0.02 255);
+  --muted: oklch(0.955 0.005 255);
+  --muted-foreground: oklch(0.46 0.02 255);
+  --accent: oklch(0.52 0.13 245);
+  --accent-foreground: oklch(0.985 0.003 255);
+  --destructive: oklch(0.54 0.21 25);
   --better: var(--accent);
-  --worse: var(--destructive);
-  --border: oklch(0 0 0 / 0.08);
-  --input: oklch(0 0 0 / 0.1);
-  --ring: oklch(0.55 0.16 245);
+  --worse: oklch(0.58 0.17 45);
+  --warn: oklch(0.56 0.12 75);
+  --border: oklch(0.3 0.03 255 / 0.12);
+  --input: oklch(0.3 0.03 255 / 0.16);
+  --ring: oklch(0.52 0.13 245);
+  --chart-1: oklch(0.52 0.13 245);
+  --chart-2: oklch(0.3 0.02 255);
+  --chart-3: oklch(0.5 0.015 255);
+  --chart-4: oklch(0.75 0.01 255);
+  --chart-5: oklch(0.58 0.17 45);
   --sidebar: oklch(1 0 0);
-  --sidebar-foreground: oklch(0.18 0 0);
-  --sidebar-primary: oklch(0.2 0 0);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.96 0 0);
-  --sidebar-accent-foreground: oklch(0.18 0 0);
-  --sidebar-border: oklch(0 0 0 / 0.08);
+  --sidebar-foreground: oklch(0.23 0.02 255);
+  --sidebar-primary: oklch(0.25 0.02 255);
+  --sidebar-primary-foreground: oklch(0.985 0.003 255);
+  --sidebar-accent: oklch(0.95 0.006 255);
+  --sidebar-accent-foreground: oklch(0.23 0.02 255);
+  --sidebar-border: oklch(0.3 0.03 255 / 0.12);
 }
 
 @keyframes lab-fade-up {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -143,7 +155,6 @@
   body {
     background: var(--background);
     color: var(--foreground);
-    font-feature-settings: "ss01", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -159,11 +170,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: oklch(1 0 0 / 0.08);
+    background: oklch(0.9 0.03 255 / 0.12);
     border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: oklch(1 0 0 / 0.16);
+    background: oklch(0.9 0.03 255 / 0.22);
   }
   .light ::-webkit-scrollbar-thumb {
     background: oklch(0 0 0 / 0.1);
@@ -171,72 +182,58 @@
   .light ::-webkit-scrollbar-thumb:hover {
     background: oklch(0 0 0 / 0.18);
   }
-  /* Legacy aliases kept only because some classes reference them in the wild */
-  :root,
-  .light {
-    --lime: currentColor;
-    --amber: currentColor;
-    --scarlet: var(--destructive);
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 }
 
 @layer utilities {
-  .eyebrow {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: oklch(0.62 0 0);
-  }
-  .light .eyebrow {
-    color: oklch(0.45 0 0);
-  }
+  /* A small label naming the block under it. Sentence case, in the text
+     face: it is a heading, not decoration. */
+  .eyebrow,
   .eyebrow-muted {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: oklch(0.62 0 0);
-  }
-  .light .eyebrow-muted {
-    color: oklch(0.45 0 0);
-  }
-  /* Display = Geist Sans, light weight, tight, no italic. Linear/Vercel-style. */
-  .font-display {
     font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--muted-foreground);
+  }
+  /* Claims and titles are set in the serif, like the title of a paper.
+     Everything operational stays in the sans. */
+  .font-display {
+    font-family: var(--font-serif);
     font-style: normal;
-    font-weight: 400;
-    letter-spacing: -0.02em;
+    font-weight: 500;
+    letter-spacing: -0.012em;
   }
-  .accent-underline {
-    background-image: linear-gradient(currentColor, currentColor);
-    background-position: 0 100%;
-    background-repeat: no-repeat;
-    background-size: 0 1px;
-    transition: background-size 200ms ease;
-  }
-  .accent-underline:hover,
-  .accent-underline[data-active="true"] {
-    background-size: 100% 1px;
-  }
-  /* Legacy alias for components still using lime-underline */
+  .accent-underline,
   .lime-underline {
     background-image: linear-gradient(currentColor, currentColor);
     background-position: 0 100%;
     background-repeat: no-repeat;
     background-size: 0 1px;
-    transition: background-size 200ms ease;
+    transition: background-size 200ms cubic-bezier(0.23, 1, 0.32, 1);
   }
+  .accent-underline:hover,
+  .accent-underline[data-active="true"],
   .lime-underline:hover,
   .lime-underline[data-active="true"] {
     background-size: 100% 1px;
   }
+  /* Entrance for content below a page's heading. Timing is the motion
+     system's reveal: 300ms on its ease-out curve. */
   .fade-up {
-    animation: lab-fade-up 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: lab-fade-up 300ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
   .pulse-amber {
+    animation: lab-pulse 1.6s ease-in-out infinite;
+  }
+  /* A placeholder block standing in for content that is loading. */
+  .skeleton {
+    border-radius: var(--radius-sm);
+    background: var(--secondary);
     animation: lab-pulse 1.6s ease-in-out infinite;
   }
 }
@@ -252,7 +249,8 @@
     scroll-behavior: auto !important;
   }
   .fade-up,
-  .pulse-amber {
+  .pulse-amber,
+  .skeleton {
     animation: none !important;
   }
 }

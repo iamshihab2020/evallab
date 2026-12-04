@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CutOffBadge } from "@/components/cut-off-badge";
 import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
+import { DetailSkeleton } from "@/components/skeleton";
 import { QueryError } from "@/components/query-error";
 import { api } from "@/lib/api";
 import { isCutOff } from "@/lib/cut-off";
@@ -69,8 +70,7 @@ export default function CalibratePage() {
     qc.invalidateQueries({ queryKey: ["studies"] });
   }
 
-  if (runQuery.isLoading)
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (runQuery.isLoading) return <DetailSkeleton />;
   if (!run)
     return (
       <QueryError

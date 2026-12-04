@@ -1,6 +1,9 @@
 "use client";
 
-import { Slot } from "radix-ui";
+import {
+  Button as PressButton,
+  type ButtonProps as PressButtonProps,
+} from "@animate-ui/react/primitives/buttons/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
 import { forwardRef, type ButtonHTMLAttributes } from "react";
@@ -8,7 +11,7 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const labButton = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap select-none transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap select-none transition-colors duration-200 disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
   {
     variants: {
       variant: {
@@ -52,7 +55,6 @@ export const Button = forwardRef<HTMLButtonElement, LabButtonProps>(
     { className, variant, size, asChild, loading, children, disabled, ...rest },
     ref,
   ) => {
-    const Comp = asChild ? Slot.Root : "button";
     const content = loading ? (
       <>
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -61,16 +63,18 @@ export const Button = forwardRef<HTMLButtonElement, LabButtonProps>(
     ) : (
       children
     );
-    return (
-      <Comp
-        ref={ref}
-        className={cn(labButton({ variant, size }), className)}
-        disabled={disabled || loading}
-        {...rest}
-      >
-        {content}
-      </Comp>
-    );
+    // Animate UI's Button adds the press: a scale to 0.97 on a spring, none
+    // under reduced motion. Its prop types are Motion's, so the plain DOM
+    // props are passed through a cast.
+    const props = {
+      ref,
+      asChild,
+      className: cn(labButton({ variant, size }), className),
+      disabled: disabled || loading,
+      children: content,
+      ...rest,
+    } as PressButtonProps;
+    return <PressButton {...props} />;
   },
 );
 Button.displayName = "LabButton";

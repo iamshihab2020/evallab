@@ -1,6 +1,15 @@
 "use client";
 
+import {
+  blur,
+  ReducedMotionConfig,
+  scale,
+  spring,
+  transition,
+  useTempoTransition,
+} from "@animate-ui/react/utils/motion";
 import { Moon, Sun } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { useHydrated } from "@/lib/use-hydrated";
@@ -42,27 +51,55 @@ export function ThemeToggle() {
     localStorage.setItem(KEY, next);
   }
 
+  const glide = useTempoTransition(spring.thumb);
+  const swap = useTempoTransition(transition.swap);
+
   return (
-    <button
-      type="button"
-      onClick={toggle}
-      aria-label={
-        shown === "dark" ? "Switch to light theme" : "Switch to dark theme"
-      }
-      className="relative inline-flex h-7 w-12 items-center rounded-full border border-border bg-card transition-colors hover:border-foreground/30"
-    >
-      {/* Both axes go through Tailwind's `translate` utilities. An inline
-          `transform` would stack on top of them and push the knob off-centre. */}
-      <span
-        className={`absolute left-0.5 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-background transition-transform duration-300 motion-reduce:transition-none ${shown === "light" ? "translate-x-[18px]" : "translate-x-0"}`}
+    <ReducedMotionConfig>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={shown === "light"}
+        onClick={toggle}
+        aria-label="Light theme"
+        className="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border border-border bg-card transition-colors duration-200 hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {shown === "dark" ? (
-          <Moon className="h-3 w-3" />
-        ) : (
-          <Sun className="h-3 w-3" />
-        )}
-      </span>
-    </button>
+        {/* The knob glides to its side on a spring; the icon inside swaps in
+            place through a light blur, so the two read as one change. */}
+        <motion.span
+          initial={false}
+          animate={{ x: shown === "light" ? 20 : 0 }}
+          transition={glide}
+          className="absolute left-0.5 inline-flex h-5.5 w-5.5 items-center justify-center rounded-full bg-foreground text-background"
+        >
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.span
+              key={shown}
+              initial={{ opacity: 0, scale: scale.icon, filter: blur.icon }}
+              animate={{
+                opacity: 1,
+                scale: 1,
+                filter: "blur(0px)",
+                transition: swap,
+              }}
+              exit={{
+                opacity: 0,
+                scale: scale.icon,
+                filter: blur.icon,
+                transition: swap,
+              }}
+              className="inline-flex"
+            >
+              {shown === "dark" ? (
+                <Moon aria-hidden className="h-3 w-3" />
+              ) : (
+                <Sun aria-hidden className="h-3 w-3" />
+              )}
+            </motion.span>
+          </AnimatePresence>
+        </motion.span>
+      </button>
+    </ReducedMotionConfig>
   );
 }
 

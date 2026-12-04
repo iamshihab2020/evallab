@@ -31,13 +31,13 @@ export function QuotaMeter() {
     pct >= 0.95
       ? "border-destructive/60 text-destructive"
       : pct >= 0.8
-        ? "border-amber-500/60 text-amber-600 dark:text-amber-400"
+        ? "border-warn/60 text-warn"
         : "border-border text-muted-foreground";
   const fillTone =
     pct >= 0.95
       ? "bg-destructive"
       : pct >= 0.8
-        ? "bg-amber-500"
+        ? "bg-warn"
         : "bg-foreground/60";
 
   const label = `${compactTokens(data.tokens_total_today)} / ${compactTokens(data.daily_quota_tokens)} tok today`;
@@ -53,10 +53,10 @@ export function QuotaMeter() {
       <span className="relative inline-block h-1 w-12 overflow-hidden rounded-full bg-secondary">
         <span
           className={cn(
-            "absolute inset-y-0 left-0 rounded-full transition-all",
+            "absolute inset-0 rounded-full transition-transform duration-300 ease-out",
             fillTone,
           )}
-          style={{ width: `${pct * 100}%` }}
+          style={{ transform: `translateX(-${(1 - pct) * 100}%)` }}
         />
       </span>
       <span className="tabular-nums">{label}</span>

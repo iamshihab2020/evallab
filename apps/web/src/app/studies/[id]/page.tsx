@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { PageHeader } from "@/components/page-header";
+import { DetailSkeleton } from "@/components/skeleton";
 import { PassRate } from "@/components/pass-rate";
 import { QueryError } from "@/components/query-error";
 import { RunStatusBadge } from "@/components/run-label";
@@ -59,8 +60,7 @@ export default function StudyPage() {
         : false,
   });
 
-  if (isLoading)
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (isLoading) return <DetailSkeleton />;
   if (error || !study)
     return (
       <QueryError

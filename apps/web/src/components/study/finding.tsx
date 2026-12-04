@@ -128,7 +128,8 @@ export function StudyFinding({ study }: { study: StudyDetail }) {
             rel="noreferrer"
             className="underline underline-offset-4 hover:text-foreground"
           >
-            technical report ↗
+            technical report
+            <span className="sr-only"> (opens in a new tab)</span>
           </Link>{" "}
           checks how much that matters.
         </p>

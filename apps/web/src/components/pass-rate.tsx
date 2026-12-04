@@ -1,3 +1,8 @@
+"use client";
+
+import { spring, useTempoTransition } from "@animate-ui/react/utils/motion";
+import { motion } from "motion/react";
+
 import { formatPct } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +38,11 @@ export function PassRate({
   );
 }
 
-/** A thin 0-100% bar for a pass rate, decorative next to the number. */
+/**
+ * A thin 0-100% bar for a pass rate, decorative next to the number. The fill
+ * slides in to its value the first time it is seen: a full-width bar moved
+ * behind a clip, so nothing is resized and its rounded end keeps its shape.
+ */
 export function PassRateBar({
   rate,
   className,
@@ -41,6 +50,8 @@ export function PassRateBar({
   rate: number;
   className?: string;
 }) {
+  const grow = useTempoTransition(spring.number);
+  const hidden = (1 - Math.min(1, Math.max(0, rate))) * 100;
   return (
     <div
       aria-hidden
@@ -49,9 +60,12 @@ export function PassRateBar({
         className,
       )}
     >
-      <div
+      <motion.div
         className="h-full rounded-full bg-foreground"
-        style={{ width: `${Math.min(1, Math.max(0, rate)) * 100}%` }}
+        initial={{ x: "-100%" }}
+        whileInView={{ x: `-${hidden}%` }}
+        viewport={{ once: true }}
+        transition={grow}
       />
     </div>
   );

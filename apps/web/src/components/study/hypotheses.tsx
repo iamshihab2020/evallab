@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -162,9 +163,11 @@ export function Hypotheses({ study }: { study: StudyDetail }) {
           href={PROTOCOL_URL}
           target="_blank"
           rel="noreferrer"
-          className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
         >
-          Read the protocol ↗
+          Read the protocol
+          <ArrowUpRight aria-hidden className="h-3 w-3" />
+          <span className="sr-only">(opens in a new tab)</span>
         </Link>
       </div>
       <ol className="grid gap-px overflow-hidden rounded-lg border border-border bg-border">

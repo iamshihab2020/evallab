@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
+import { Skeleton } from "@/components/skeleton";
 import { StudyFinding } from "@/components/study/finding";
 import { Button } from "@/components/ui/button";
 import { Hypotheses } from "@/components/study/hypotheses";
@@ -40,9 +41,11 @@ export function FeaturedStudy() {
 
   if (list.isLoading || (picked && detail.isLoading))
     return (
-      <p className="font-mono text-sm text-muted-foreground">
-        Loading the study…
-      </p>
+      <div role="status" aria-label="Loading the study" className="space-y-6">
+        <Skeleton className="h-9 w-4/5" />
+        <Skeleton className="h-4 w-2/5" />
+        <Skeleton className="h-40 rounded-lg" />
+      </div>
     );
   if (list.error || detail.error)
     return (
@@ -87,11 +90,11 @@ export function FeaturedStudy() {
   return (
     <div className="space-y-8">
       <div className="space-y-3">
-        <h3 className="max-w-3xl text-2xl font-medium leading-snug tracking-tight sm:text-3xl">
+        <h3 className="font-display max-w-3xl text-2xl leading-snug sm:text-3xl">
           {study.question ?? study.name}
         </h3>
         <p className="font-mono text-xs text-muted-foreground">
-          {results.outputs} outputs · {testSets} test sets ·{" "}
+          {results.outputs} outputs from {testSets} test sets, scored by{" "}
           {results.raters.length} raters:{" "}
           {results.raters.map((r) => r.label).join(", ")}
         </p>

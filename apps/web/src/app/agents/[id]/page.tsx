@@ -8,6 +8,8 @@ import { toast } from "sonner";
 
 import { AgentForm, type AgentFormValues } from "@/components/agent-form";
 import { PageHeader } from "@/components/page-header";
+import { QueryError } from "@/components/query-error";
+import { DetailSkeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,7 +40,7 @@ export default function AgentDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: detailKey(id),
     queryFn: () => api<Agent>(`/api/v1/agents/${id}`),
   });
@@ -82,15 +84,11 @@ export default function AgentDetailPage() {
   });
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+    return <DetailSkeleton />;
   }
-  if (error || !data) {
-    return (
-      <p className="text-sm text-destructive">
-        Failed to load agent{error ? `: ${error.message}` : ""}.
-      </p>
-    );
-  }
+  if (error)
+    return <QueryError error={error} what="agent" onRetry={() => refetch()} />;
+  if (!data) return null;
 
   return (
     <div>
@@ -131,12 +129,12 @@ export default function AgentDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 fade-up">
         {/* Left column: editor + test prompt */}
         <div className="space-y-6 min-w-0">
-          <section className="rounded-lg border border-border bg-card/40 p-6">
-            <div className="flex items-baseline justify-between mb-5">
+          <section className="rounded-lg border border-border bg-card p-6">
+            <div className="mb-5 space-y-1">
               <h2 className="text-sm font-medium">Edit prompt</h2>
-              <p className="text-[11px] font-mono text-muted-foreground">
-                changing prompt / model / temperature / max_tokens creates a new
-                version
+              <p className="text-xs text-muted-foreground">
+                Changing the prompt, model, temperature or max tokens saves a
+                new version. Runs keep the version they were started with.
               </p>
             </div>
             <AgentForm
@@ -181,14 +179,14 @@ function VersionHistory({
   });
 
   return (
-    <section className="rounded-lg border border-border bg-card/40 overflow-hidden">
+    <section className="rounded-lg border border-border bg-card overflow-hidden">
       <header className="px-5 py-4 border-b border-border/60">
         <p className="eyebrow">Version history</p>
         <p className="text-xs text-muted-foreground mt-1">
           {data && data.length > 0
             ? `${data.length} version${data.length === 1 ? "" : "s"} · v${currentVersion} current`
             : isLoading
-              ? "Loading…"
+              ? "Loading versions"
               : "—"}
         </p>
       </header>
@@ -220,7 +218,7 @@ function VersionHistory({
                     {formatDateTime(v.created_at)}
                   </span>
                   <span className="ml-auto font-mono text-[11px] text-muted-foreground shrink-0">
-                    T{v.temperature.toFixed(1)} · {v.max_tokens}
+                    temp {v.temperature.toFixed(1)}, {v.max_tokens} tokens
                   </span>
                 </button>
               </CollapsibleTrigger>
@@ -258,11 +256,12 @@ function TestPromptTool({ agentId }: { agentId: string }) {
   });
 
   return (
-    <section className="rounded-lg border border-border bg-card/40 p-6 space-y-4">
-      <div className="flex items-baseline justify-between">
+    <section className="rounded-lg border border-border bg-card p-6 space-y-4">
+      <div className="space-y-1">
         <h2 className="text-sm font-medium">Test prompt</h2>
-        <p className="text-[11px] font-mono text-muted-foreground">
-          1 Groq call · counts toward your 1k/day quota
+        <p className="text-xs text-muted-foreground">
+          Sends one input to the agent. It uses one Groq call from the daily
+          quota.
         </p>
       </div>
       <Textarea

@@ -1,6 +1,13 @@
 "use client";
 
+import {
+  blur,
+  ReducedMotionConfig,
+  transition,
+  useTempoTransition,
+} from "@animate-ui/react/utils/motion";
 import { Loader2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -46,49 +53,67 @@ export function WakeUpBanner() {
     };
   }, [attempt]);
 
-  if (state === "pending" || state === "ok") return null;
-
+  const unfold = useTempoTransition(transition.disclosure);
+  const shown = state === "slow" || state === "failed";
   const isFail = state === "failed";
+
   // In normal flow above the sticky nav, so it pushes the page down instead of
-  // covering the logo and links.
+  // covering the logo and links. It unfolds to make that room and folds away
+  // once the API answers, so the page never jumps.
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`border-b ${
-        isFail
-          ? "border-destructive/40 bg-destructive/[0.08] text-destructive"
-          : "border-border bg-secondary text-foreground"
-      }`}
-    >
-      <div className="container mx-auto flex min-h-9 items-center gap-3 px-6 sm:px-10 lg:px-16 py-1.5 text-xs">
-        {state === "slow" ? (
-          <p className="flex items-center gap-2">
-            <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
-            <span className="text-muted-foreground">
-              Waking the API. The free hosting tier sleeps when idle and takes
-              30–60 s to start.
-            </span>
-          </p>
-        ) : (
-          <>
-            <p>
-              The API isn&apos;t responding yet. It may still be starting up.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto h-7"
-              onClick={() => {
-                setState("pending");
-                setAttempt((n) => n + 1);
-              }}
+    <ReducedMotionConfig>
+      <AnimatePresence initial={false}>
+        {shown && (
+          <motion.div
+            key="banner"
+            role="status"
+            aria-live="polite"
+            initial={{ height: 0, opacity: 0, filter: blur.disclosure }}
+            animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
+            exit={{ height: 0, opacity: 0, filter: blur.disclosure }}
+            transition={unfold}
+            className="overflow-hidden"
+          >
+            <div
+              className={`border-b transition-colors duration-200 ${
+                isFail
+                  ? "border-destructive/40 bg-destructive/[0.08] text-destructive"
+                  : "border-border bg-secondary text-foreground"
+              }`}
             >
-              Try again
-            </Button>
-          </>
+              <div className="container mx-auto flex min-h-9 items-center gap-3 px-6 py-1.5 text-xs sm:px-10 lg:px-16">
+                {state === "slow" ? (
+                  <p className="flex items-center gap-2">
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                    <span className="text-muted-foreground">
+                      Waking the API. The free hosting tier sleeps when idle and
+                      takes 30–60 s to start.
+                    </span>
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      The API isn&apos;t responding yet. It may still be
+                      starting up.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="ml-auto h-7"
+                      onClick={() => {
+                        setState("pending");
+                        setAttempt((n) => n + 1);
+                      }}
+                    >
+                      Try again
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          </motion.div>
         )}
-      </div>
-    </div>
+      </AnimatePresence>
+    </ReducedMotionConfig>
   );
 }

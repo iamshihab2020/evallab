@@ -140,7 +140,7 @@ export function FeaturedComparison() {
         </div>
         <Link
           href={`/compare?a=${pair.a.id}&b=${pair.b.id}`}
-          className="group inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-widest text-muted-foreground transition-colors hover:text-foreground"
+          className="group inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
           Open in Compare
           <ArrowUpRight
@@ -184,7 +184,7 @@ export function FeaturedComparison() {
           <div className="border-t border-border/60 pt-6 space-y-3 fade-up">
             <div className="flex items-baseline justify-between">
               <p className="eyebrow">Per-dimension delta</p>
-              <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 A → B · scale of 5
               </p>
             </div>
@@ -208,7 +208,7 @@ export function FeaturedComparison() {
         )}
 
         {/* Footer: factual provenance. All-mono, all-uppercase, all-muted. */}
-        <div className="flex flex-wrap items-center justify-between gap-y-2 border-t border-border/60 pt-4 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-y-2 border-t border-border/60 pt-4 text-xs text-muted-foreground">
           <span className="truncate">{pair.a.test_set_name}</span>
           <span aria-hidden>·</span>
           <span>{pair.a.total_cases} cases</span>
@@ -245,13 +245,11 @@ function ScoreSide({
   return (
     <div className={`flex flex-col gap-2 ${alignClass}`}>
       <div className="flex items-center gap-2 lg:flex-wrap">
-        <span className="inline-flex h-5 items-center rounded-sm border border-border px-1.5 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+        <span className="inline-flex h-5 items-center rounded-sm border border-border px-1.5 text-xs text-muted-foreground">
           Run {side}
         </span>
         {agentVersion != null && (
-          <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-            v{agentVersion}
-          </span>
+          <span className="text-xs text-muted-foreground">v{agentVersion}</span>
         )}
       </div>
       <p className="text-base sm:text-lg font-medium leading-tight">
@@ -265,9 +263,7 @@ function ScoreSide({
           %
         </span>
       </p>
-      <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-        pass rate
-      </p>
+      <p className="text-xs text-muted-foreground">pass rate</p>
     </div>
   );
 }
@@ -286,9 +282,7 @@ function DeltaBlock({ pct, test }: { pct: number; test: PassFlipTest | null }) {
           className={`h-3 w-3 ${DIRECTION_TEXT[direction(pct)]}`}
           strokeWidth={2.25}
         />
-        <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-          Δ
-        </span>
+        <span className="text-xs text-muted-foreground">Δ</span>
         <Delta value={pct} className="text-sm" />
         <span className="font-mono text-sm text-muted-foreground">pts</span>
       </div>
@@ -298,7 +292,7 @@ function DeltaBlock({ pct, test }: { pct: number; test: PassFlipTest | null }) {
       {/* The rates above use each run's own scored cases; the sign test only
           the cases both runs scored, so say how many that was. */}
       {test && (
-        <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           sign test · {test.paired_cases} shared cases
         </span>
       )}

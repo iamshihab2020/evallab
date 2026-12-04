@@ -12,14 +12,16 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-dashed border-border bg-card/30 px-8 py-14 text-center fade-up">
-      <div className="space-y-3 max-w-md mx-auto">
+    <div className="fade-up rounded-lg border border-dashed border-border px-8 py-14">
+      <div className="mx-auto max-w-md space-y-3 text-center">
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-        <h3 className="text-lg font-medium">{title}</h3>
+        <h2 className="font-display text-xl">{title}</h2>
         {description && (
-          <p className="text-sm text-muted-foreground">{description}</p>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {description}
+          </p>
         )}
-        {action && <div className="pt-3 flex justify-center">{action}</div>}
+        {action && <div className="flex justify-center pt-3">{action}</div>}
       </div>
     </div>
   );

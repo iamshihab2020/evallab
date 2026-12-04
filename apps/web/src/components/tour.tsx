@@ -1,5 +1,13 @@
 "use client";
 
+import { AutoHeight } from "@animate-ui/react/primitives/effects/auto-height";
+import {
+  blur,
+  shift,
+  transition,
+  useTempoTransition,
+} from "@animate-ui/react/utils/motion";
+import { AnimatePresence, motion } from "motion/react";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -19,23 +27,23 @@ const STEPS = [
     body: "EvalLab scores LLM agents with an LLM judge, then checks the judge against people. Five steps, each one unlocks the next.",
   },
   {
-    title: "Step 1 · Test set",
+    title: "Test set",
     body: "A list of inputs your agent should handle, each with the behaviour you expect. Write your own, or load a seeded one.",
   },
   {
-    title: "Step 2 · Agent",
+    title: "Agent",
     body: "A prompt and a model: the thing being scored. Editing an agent saves a new version, so old runs stay reproducible.",
   },
   {
-    title: "Step 3 · Run",
+    title: "Run",
     body: "Score one agent on one test set. A judge model scores each answer 1–5 against the expected behaviour; 4 or more passes.",
   },
   {
-    title: "Step 4 · Compare",
+    title: "Compare",
     body: "Put two runs side by side. A sign test on the cases that flipped between pass and fail says whether the difference is likely real.",
   },
   {
-    title: "Step 5 · Study",
+    title: "Study",
     body: "Score outputs yourself in blind mode, re-score them with other judges, and see how far each judge agrees with you.",
   },
 ];
@@ -56,11 +64,23 @@ function markSeen() {
 export function Tour() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const [step, setStep] = useState(0);
+  const [step, setStepRaw] = useState(0);
+  // +1 when the reader went forward, -1 when they went back: the steps slide
+  // the way they are walked.
+  const [direction, setDirection] = useState(1);
+  const stepIn = useTempoTransition(transition.panelIn);
+  const stepOut = useTempoTransition(transition.panelOut);
+
+  function setStep(next: number | ((s: number) => number)) {
+    const value = typeof next === "function" ? next(step) : next;
+    setDirection(value >= step ? 1 : -1);
+    setStepRaw(value);
+  }
 
   useEffect(() => {
     const onOpen = () => {
-      setStep(0);
+      setStepRaw(0);
+      setDirection(1);
       setOpen(true);
     };
     window.addEventListener("evallab:tour-open", onOpen);
@@ -78,7 +98,8 @@ export function Tour() {
     if (seen) return;
     // Deferred so the open isn't a synchronous setState inside the effect.
     const id = window.setTimeout(() => {
-      setStep(0);
+      setStepRaw(0);
+      setDirection(1);
       setOpen(true);
     }, 0);
     return () => window.clearTimeout(id);
@@ -100,33 +121,63 @@ export function Tour() {
         aria-describedby="tour-body"
       >
         <div className="flex items-center justify-between">
-          <span
-            className="font-mono text-xs text-muted-foreground"
-            aria-label={`Step ${step + 1} of ${STEPS.length}`}
-          >
-            {String(step + 1).padStart(2, "0")} /{" "}
-            {String(STEPS.length).padStart(2, "0")}
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {step + 1} of {STEPS.length}
           </span>
           <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
             Skip
           </Button>
         </div>
-        <div className="space-y-2" aria-live="polite">
-          <DialogTitle className="text-xl font-medium tracking-tight">
-            {current.title}
-          </DialogTitle>
-          <DialogDescription
-            id="tour-body"
-            className="text-sm leading-relaxed text-muted-foreground"
-          >
-            {current.body}
-          </DialogDescription>
-        </div>
+        {/* One step leaves toward where it came from and the next comes in
+            from where the reader is going, while the dialog's height follows
+            the text. Going back mirrors it. */}
+        <AutoHeight deps={[step]}>
+          <AnimatePresence mode="wait" initial={false} custom={direction}>
+            <motion.div
+              key={step}
+              custom={direction}
+              variants={{
+                enter: (d: number) => ({
+                  opacity: 0,
+                  x: d * shift.step,
+                  filter: blur.panel,
+                }),
+                shown: {
+                  opacity: 1,
+                  x: 0,
+                  filter: "blur(0px)",
+                  transition: stepIn,
+                },
+                leave: (d: number) => ({
+                  opacity: 0,
+                  x: -d * shift.step,
+                  filter: blur.panel,
+                  transition: stepOut,
+                }),
+              }}
+              initial="enter"
+              animate="shown"
+              exit="leave"
+              className="space-y-2"
+              aria-live="polite"
+            >
+              <DialogTitle className="font-display text-xl">
+                {current.title}
+              </DialogTitle>
+              <DialogDescription
+                id="tour-body"
+                className="text-sm leading-relaxed text-muted-foreground"
+              >
+                {current.body}
+              </DialogDescription>
+            </motion.div>
+          </AnimatePresence>
+        </AutoHeight>
         <div aria-hidden className="flex items-center gap-1">
           {STEPS.map((_, i) => (
             <span
               key={i}
-              className={`h-0.5 flex-1 rounded-full transition-colors ${
+              className={`h-0.5 flex-1 rounded-full transition-colors duration-300 ${
                 i <= step ? "bg-foreground" : "bg-border"
               }`}
             />
@@ -151,7 +202,7 @@ export function Tour() {
               else setStep((s) => s + 1);
             }}
           >
-            {isLast ? "Start building" : "Next"}
+            {isLast ? "Done" : "Next"}
           </Button>
         </div>
       </DialogContent>

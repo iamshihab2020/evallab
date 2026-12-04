@@ -27,11 +27,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Download } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
 import { CutOffBadge } from "@/components/cut-off-badge";
 import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
+import { QueryError } from "@/components/query-error";
+import { DetailSkeleton } from "@/components/skeleton";
 import { PassRate } from "@/components/pass-rate";
 import { RejudgeDialog, RetryCasesButton } from "@/components/run-actions";
 import { RunStatusBadge } from "@/components/run-label";
@@ -64,7 +67,7 @@ const detailKey = (id: string) => ["runs", id];
 
 export default function RunDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: detailKey(id),
     queryFn: () => api<RunDetail>(`/api/v1/runs/${id}`),
     refetchInterval: (query) => {
@@ -73,15 +76,10 @@ export default function RunDetailPage() {
     },
   });
 
-  if (isLoading)
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (error || !data)
-    return (
-      <p className="text-sm text-destructive">
-        Failed to load run{error ? `: ${error.message}` : ""}.
-      </p>
-    );
-
+  if (isLoading) return <DetailSkeleton />;
+  if (error)
+    return <QueryError error={error} what="run" onRetry={() => refetch()} />;
+  if (!data) return null;
   return (
     <div>
       <PageHeader
@@ -103,7 +101,7 @@ export default function RunDetailPage() {
             <span>Run</span>
             <RunStatusBadge status={data.status} />
             {data.errored_cases > 0 && (
-              <Badge variant="destructive">{data.errored_cases} ERR</Badge>
+              <Badge variant="destructive">{data.errored_cases} errored</Badge>
             )}
           </span>
         }
@@ -117,7 +115,7 @@ export default function RunDetailPage() {
               </Button>
             )}
             <Button
-              variant="mono"
+              variant="outline"
               disabled={data.status !== "completed"}
               onClick={async () => {
                 try {
@@ -132,7 +130,8 @@ export default function RunDetailPage() {
                 }
               }}
             >
-              ↓ Download Markdown
+              <Download aria-hidden className="h-3.5 w-3.5" />
+              Download Markdown
             </Button>
           </div>
         }
@@ -259,7 +258,7 @@ function Glossary() {
     return (
       <button
         onClick={() => setOpen(true)}
-        className="text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground"
+        className="text-xs text-muted-foreground hover:text-foreground"
       >
         ? What am I looking at
       </button>
@@ -595,18 +594,10 @@ function CompletedView({ data }: { data: RunDetail }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="font-mono text-[10px] uppercase tracking-widest">
-                    Category
-                  </TableHead>
-                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">
-                    N
-                  </TableHead>
-                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">
-                    Pass
-                  </TableHead>
-                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">
-                    Avg
-                  </TableHead>
+                  <TableHead className="text-xs">Category</TableHead>
+                  <TableHead className="text-right text-xs">N</TableHead>
+                  <TableHead className="text-right text-xs">Pass</TableHead>
+                  <TableHead className="text-right text-xs">Avg</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -776,7 +767,7 @@ function ErrorDetail({ error }: { error: string }) {
         </p>
       )}
       <details className="text-xs">
-        <summary className="cursor-pointer text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors">
+        <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground transition-colors">
           Show raw error
         </summary>
         <pre className="mt-2 rounded bg-muted/60 p-3 text-[11px] whitespace-pre-wrap text-muted-foreground leading-relaxed">
@@ -811,7 +802,7 @@ function ErrorGroup({
       )}
       <Collapsible>
         <CollapsibleTrigger asChild>
-          <button className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors">
+          <button className="text-xs text-muted-foreground hover:text-foreground transition-colors">
             Show raw error
           </button>
         </CollapsibleTrigger>
@@ -1055,7 +1046,7 @@ function WorstCard({
               <Button
                 variant="ghost"
                 size="sm"
-                className="px-0 text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground"
+                className="px-0 text-xs text-muted-foreground hover:text-foreground"
               >
                 Show full prompts
               </Button>
@@ -1239,7 +1230,7 @@ function AllResultsTable({
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-3 border-t border-border/40">
                       {open.agent_prompt_sent && (
                         <details className="group">
-                          <summary className="cursor-pointer text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors list-none flex items-center gap-1.5">
+                          <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground transition-colors list-none flex items-center gap-1.5">
                             <span className="inline-block transition-transform group-open:rotate-90">
                               ›
                             </span>
@@ -1252,7 +1243,7 @@ function AllResultsTable({
                       )}
                       {open.judge_prompt_sent && (
                         <details className="group">
-                          <summary className="cursor-pointer text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors list-none flex items-center gap-1.5">
+                          <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground transition-colors list-none flex items-center gap-1.5">
                             <span className="inline-block transition-transform group-open:rotate-90">
                               ›
                             </span>
@@ -1298,7 +1289,7 @@ function DimensionStrip({ dims }: { dims: Record<string, number> }) {
     <section className="space-y-3 fade-up">
       <div className="flex items-baseline justify-between">
         <p className="eyebrow">Per-dimension averages</p>
-        <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           each scored 1–5 independently
         </p>
       </div>
@@ -1358,9 +1349,7 @@ function DimensionChips({ cr }: { cr: CaseResult | undefined }) {
             key={key}
             className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 ${tone}`}
           >
-            <span className="uppercase tracking-widest opacity-70">
-              {short}
-            </span>
+            <span className="opacity-70">{short}</span>
             <span className="tabular-nums">{v}</span>
           </span>
         );

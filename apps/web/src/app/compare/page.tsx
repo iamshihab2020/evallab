@@ -283,12 +283,9 @@ function CompareEmptyState({ completedCount }: { completedCount: number }) {
         agents to see a comparison here.
       </p>
       <div className="pt-2">
-        <Link
-          href="/runs/new"
-          className="inline-flex h-9 items-center px-3.5 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
-        >
-          Start a run →
-        </Link>
+        <Button asChild variant="primary">
+          <Link href="/runs/new">Start a run</Link>
+        </Button>
       </div>
     </div>
   );
@@ -804,14 +801,14 @@ function CaseSide({ label, cr }: { label: string; cr: CaseResult }) {
       ) : (
         <>
           <div>
-            <p className="text-xs uppercase text-muted-foreground">Output</p>
+            <p className="text-xs text-muted-foreground">Output</p>
             {cr.agent_output && (
               <Markdown text={cr.agent_output} className="text-sm" />
             )}
           </div>
           {cr.judge_reasoning && (
             <div>
-              <p className="text-xs uppercase text-muted-foreground">Judge</p>
+              <p className="text-xs text-muted-foreground">Judge</p>
               <Markdown text={cr.judge_reasoning} className="text-sm" />
             </div>
           )}
@@ -876,7 +873,7 @@ function DiffExplainer({ aId, bId }: { aId: string; bId: string }) {
               to the judge model. It returns the behavioral patterns that moved
               the score — not just the numbers.
             </p>
-            <ul className="flex flex-wrap gap-x-5 gap-y-1.5 pt-1 text-[11px] font-mono uppercase tracking-widest text-muted-foreground">
+            <ul className="flex flex-wrap gap-x-5 gap-y-1.5 pt-1 text-xs text-muted-foreground">
               <li className="flex items-center gap-1.5">
                 <span className="h-1 w-1 rounded-full bg-foreground/60" />1 LLM
                 call
