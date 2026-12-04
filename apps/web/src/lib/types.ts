@@ -58,10 +58,16 @@ export type Agent = {
   model: string;
   temperature: number;
   max_tokens: number;
+  // "prompt": EvalLab can call it. "external": a label for imported outputs,
+  // never called; its prompt is "" and its temperature and max tokens are 0.
+  kind: AgentKind;
+  provider: string | null;
   created_at: string;
   updated_at: string;
   current_version: number;
 };
+
+export type AgentKind = "prompt" | "external";
 
 export type AgentVersion = {
   id: string;
@@ -89,6 +95,19 @@ export type AgentUpdateInput = Partial<AgentCreateInput>;
 export type CSVUploadResult = {
   created: number;
   errors: { row: number; message: string }[];
+};
+
+// --- Import of two models' outputs ---
+
+export type ImportResult = {
+  created: boolean;
+  // For JSONL `row` is the line number; for CSV it counts the header as row 1.
+  errors: { row: number; message: string }[];
+  cases: number;
+  test_set_id: string | null;
+  test_set_snapshot_id: string | null;
+  baseline_run_id: string | null;
+  candidate_run_id: string | null;
 };
 
 // --- Seed ---
@@ -134,7 +153,13 @@ export type Run = {
   error: string | null;
   // Set on a re-judged run: the run whose stored agent outputs it scored.
   source_run_id: string | null;
+  // Where the outputs came from: the agent was called here, another run's
+  // outputs were scored again, or they were imported from a file.
+  origin: RunOrigin;
+  test_set_snapshot_id: string | null;
 };
+
+export type RunOrigin = "executed" | "rejudged" | "imported";
 
 /**
  * The runs-list row, field for field as schemas.py:RunListItem. Not `Run & {}`:
@@ -159,6 +184,7 @@ export type RunListItem = {
   errored_cases: number;
   pass_rate: number | null;
   source_run_id: string | null;
+  origin: RunOrigin;
 };
 
 export type HumanScore = {

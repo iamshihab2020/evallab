@@ -1,10 +1,12 @@
 """Run executor: orchestrates one eval run with concurrency + per-case error isolation.
 
-Two entry points share the same bookkeeping:
+Three entry points share the same bookkeeping:
 
 - ``execute_run`` calls the agent, then the judge, for each case.
 - ``execute_rejudge`` scores the stored agent outputs of a source run with this
   run's judge. It never calls the agent, so it costs judge calls only.
+- ``execute_imported`` scores outputs supplied in an import file. It never calls
+  a model other than the judge either.
 
 Both accept ``only_case_ids`` so a finished run can retry just the cases that
 errored or never ran, instead of being re-run from scratch.
@@ -23,7 +25,17 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
-from src.models import Agent, AgentVersion, CaseResult, JudgeRubric, Run, TestSet
+from src.models import (
+    Agent,
+    AgentVersion,
+    CaseResult,
+    ImportedOutput,
+    JudgeRubric,
+    Run,
+    TestCase,
+    TestSet,
+    TestSetSnapshot,
+)
 
 from .judge import judge_response
 from .llm import call_llm
@@ -291,47 +303,56 @@ class _StoredOutput:
     agent_latency_ms: int | None
 
 
-async def execute_rejudge(
+# Loads the outputs a run should score, keyed by test case. Returns an error
+# message instead when there is nothing to score.
+_OutputLoader = Callable[[AsyncSession, Run], Awaitable[dict[UUID, _StoredOutput] | str]]
+
+
+async def _domain_context(db: AsyncSession, run: Run, test_set: TestSet) -> str | None:
+    """The domain context the judge sees: the frozen copy when the run has one."""
+    if run.test_set_snapshot_id is not None:
+        snapshot = await db.get(TestSetSnapshot, run.test_set_snapshot_id)
+        if snapshot is not None:
+            return snapshot.domain_context
+    return test_set.domain_context
+
+
+async def _judge_stored(
     run_id: UUID,
-    source_run_id: UUID,
     db_factory: SessionFactory,
-    only_case_ids: set[UUID] | None = None,
+    load: _OutputLoader,
+    only_case_ids: set[UUID] | None,
+    label: str,
 ) -> None:
-    """Score the source run's stored outputs with this run's judge and rubric."""
+    """Score outputs that already exist with this run's judge. Never calls an agent.
+
+    Shared by re-judges (outputs from another run) and imports (outputs from a
+    file). Only where the outputs come from differs.
+    """
     try:
         async with db_factory() as db:
             run = await db.get(Run, run_id)
             if run is None:
-                logger.error("execute_rejudge: run %s not found", run_id)
+                logger.error("%s: run %s not found", label, run_id)
                 return
             rubric = await db.get(JudgeRubric, run.judge_rubric_id)
             test_set = await db.get(TestSet, run.test_set_id)
-            source_results = list(
-                (
-                    await db.scalars(
-                        select(CaseResult)
-                        .options(selectinload(CaseResult.test_case))
-                        .where(CaseResult.run_id == source_run_id),
-                    )
-                ).all(),
+            loaded: dict[UUID, _StoredOutput] | str = (
+                await load(db, run)
+                if rubric is not None and test_set is not None
+                else "Judge rubric or test set not found."
             )
-            if rubric is None or test_set is None or not source_results:
+            if isinstance(loaded, str) or rubric is None or test_set is None:
                 run.status = "failed"
-                run.error = "Judge rubric, test set, or the source run's results not found"
+                run.error = loaded if isinstance(loaded, str) else "Nothing to score."
                 run.completed_at = datetime.now(UTC)
                 await db.commit()
                 return
 
             outputs = {
-                cr.test_case_id: _StoredOutput(
-                    case_input=cr.test_case.input if cr.test_case else "",
-                    expected=cr.test_case.expected_behavior if cr.test_case else "",
-                    agent_prompt_sent=cr.agent_prompt_sent,
-                    agent_output=cr.agent_output,
-                    agent_latency_ms=cr.agent_latency_ms,
-                )
-                for cr in source_results
-                if only_case_ids is None or cr.test_case_id in only_case_ids
+                case_id: out
+                for case_id, out in loaded.items()
+                if only_case_ids is None or case_id in only_case_ids
             }
             scored_before = run.completed_cases - run.errored_cases
             run.status = "running"
@@ -342,14 +363,13 @@ async def execute_rejudge(
             setup = _JudgeSetup(
                 judge_model=run.judge_model,
                 judge_template=rubric.system_template,
-                domain_context=test_set.domain_context,
+                domain_context=await _domain_context(db, run, test_set),
             )
 
         async def process(case_id: UUID) -> tuple[dict[str, object], str | None]:
             out = outputs[case_id]
-            # The agent fields are copied so the case reads the same as in the
-            # source run. Agent token counts are left empty: this run never called
-            # the agent, so it spent nothing there.
+            # Agent token counts are left empty: this run never called an agent,
+            # so it spent nothing there.
             result_kwargs: dict[str, object] = {
                 "run_id": run_id,
                 "test_case_id": case_id,
@@ -358,7 +378,7 @@ async def execute_rejudge(
                 "agent_latency_ms": out.agent_latency_ms,
             }
             if out.agent_output is None:
-                return result_kwargs, "The source run has no agent output for this case."
+                return result_kwargs, "There is no agent output to score for this case."
             try:
                 await _judge_into(
                     setup,
@@ -381,5 +401,68 @@ async def execute_rejudge(
         )
 
     except Exception as e:
-        logger.exception("execute_rejudge %s outer failure", run_id)
+        logger.exception("%s %s outer failure", label, run_id)
         await _fail(db_factory, run_id, _error_text(e))
+
+
+async def execute_rejudge(
+    run_id: UUID,
+    source_run_id: UUID,
+    db_factory: SessionFactory,
+    only_case_ids: set[UUID] | None = None,
+) -> None:
+    """Score the source run's stored outputs with this run's judge and rubric."""
+
+    async def load(db: AsyncSession, _run: Run) -> dict[UUID, _StoredOutput] | str:
+        source_results = (
+            await db.scalars(
+                select(CaseResult)
+                .options(selectinload(CaseResult.test_case))
+                .where(CaseResult.run_id == source_run_id),
+            )
+        ).all()
+        if not source_results:
+            return "The source run's results were not found."
+        return {
+            cr.test_case_id: _StoredOutput(
+                case_input=cr.test_case.input if cr.test_case else "",
+                expected=cr.test_case.expected_behavior if cr.test_case else "",
+                agent_prompt_sent=cr.agent_prompt_sent,
+                agent_output=cr.agent_output,
+                agent_latency_ms=cr.agent_latency_ms,
+            )
+            for cr in source_results
+        }
+
+    await _judge_stored(run_id, db_factory, load, only_case_ids, "execute_rejudge")
+
+
+async def execute_imported(
+    run_id: UUID,
+    db_factory: SessionFactory,
+    only_case_ids: set[UUID] | None = None,
+) -> None:
+    """Score the outputs supplied in an import file. No model is ever called."""
+
+    async def load(db: AsyncSession, run: Run) -> dict[UUID, _StoredOutput] | str:
+        rows = (
+            await db.execute(
+                select(ImportedOutput.test_case_id, ImportedOutput.output, TestCase)
+                .join(TestCase, TestCase.id == ImportedOutput.test_case_id)
+                .where(ImportedOutput.run_id == run.id),
+            )
+        ).all()
+        if not rows:
+            return "No imported outputs were found for this run."
+        return {
+            case_id: _StoredOutput(
+                case_input=case.input,
+                expected=case.expected_behavior,
+                agent_prompt_sent=None,
+                agent_output=output,
+                agent_latency_ms=None,
+            )
+            for case_id, output, case in rows
+        }
+
+    await _judge_stored(run_id, db_factory, load, only_case_ids, "execute_imported")

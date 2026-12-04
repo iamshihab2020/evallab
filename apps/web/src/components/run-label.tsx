@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { modelName } from "@/lib/models";
-import type { RunStatus } from "@/lib/types";
+import type { RunOrigin, RunStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type LabelledRun = {
@@ -9,6 +9,7 @@ type LabelledRun = {
   agent_version: number | null;
   judge_model: string;
   source_run_id?: string | null;
+  origin?: RunOrigin;
 };
 
 /**
@@ -76,8 +77,17 @@ export function RunLabel({
       )}
       <span className="max-w-full truncate text-muted-foreground">
         {run.agent_name}
-        {run.agent_version != null && (
+        {run.agent_version != null && run.origin !== "imported" && (
           <span className="ml-1.5 font-mono text-xs">v{run.agent_version}</span>
+        )}
+        {run.origin === "imported" && (
+          <Badge
+            variant="outline"
+            className="ml-1.5 px-1.5 py-0 text-[10px]"
+            title="Outputs imported from a file; only the judge ran here."
+          >
+            imported
+          </Badge>
         )}
       </span>
       {judge && (

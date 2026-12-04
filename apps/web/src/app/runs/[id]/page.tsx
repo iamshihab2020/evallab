@@ -160,12 +160,21 @@ export default function RunDetailPage() {
                 >
                   {data.agent_name}
                 </Link>
-                {data.agent_version != null && (
+                {data.agent_version != null && data.origin !== "imported" && (
                   <Badge
                     variant="secondary"
                     className="font-mono text-[10px] px-1.5 py-0"
                   >
                     v{data.agent_version}
+                  </Badge>
+                )}
+                {data.origin === "imported" && (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] px-1.5 py-0"
+                    title="These outputs were imported from a file. The model was not called here; only the judge ran."
+                  >
+                    imported
                   </Badge>
                 )}
               </span>
@@ -341,7 +350,8 @@ function RunningView({ data }: { data: RunDetail }) {
 
   // Estimate remaining time at 28 RPM. A normal run makes 2 calls per case
   // (agent, then judge); a re-judge reuses stored outputs and only judges.
-  const callsPerCase = data.source_run_id ? 1 : 2;
+  // An imported run only judges as well: its outputs came from a file.
+  const callsPerCase = data.source_run_id || data.origin === "imported" ? 1 : 2;
   const remaining = Math.max(0, total - done);
   const remainingSec = Math.ceil((remaining * callsPerCase * 60) / 28);
   const remainingTxt =
