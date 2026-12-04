@@ -14,8 +14,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from src.config import DEFAULT_MODEL, RETIRED_MODELS
+from src.config import DEFAULT_MODEL
 from src.services import llm as llm_mod
+from src.services.retirements import retired_on_groq
 
 
 class _RecordingCompletions:
@@ -53,5 +54,5 @@ async def test_other_models_get_no_reasoning_effort() -> None:
 
 
 def test_default_model_is_current() -> None:
-    assert DEFAULT_MODEL not in RETIRED_MODELS
-    assert "llama-3.3-70b-versatile" in RETIRED_MODELS
+    assert retired_on_groq(DEFAULT_MODEL) is None
+    assert retired_on_groq("llama-3.3-70b-versatile") is not None

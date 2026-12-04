@@ -1,0 +1,194 @@
+{
+  "about": "Model retirements, copied by hand from each provider's official deprecation page. Read README.md in this folder before editing.",
+  "entries": [
+    {
+      "provider": "groq",
+      "model": "llama-3.3-70b-versatile",
+      "retires_on": "2026-08-16",
+      "replacement": "openai/gpt-oss-120b",
+      "source_url": "https://console.groq.com/docs/deprecations",
+      "checked_on": "2026-12-04",
+      "note": "Groq also names qwen/qwen3.6-27b, itself retired on 2026-09-14. Applies to free and developer-tier usage; enterprise customers with a committed-spend contract are not affected."
+    },
+    {
+      "provider": "groq",
+      "model": "llama-3.1-8b-instant",
+      "retires_on": "2026-08-16",
+      "replacement": "openai/gpt-oss-20b",
+      "source_url": "https://console.groq.com/docs/deprecations",
+      "checked_on": "2026-12-04",
+      "note": "Applies to free and developer-tier usage; enterprise customers with a committed-spend contract are not affected."
+    },
+    {
+      "provider": "groq",
+      "model": "qwen/qwen3.6-27b",
+      "retires_on": "2026-09-14",
+      "replacement": "qwen/qwen3.8-27b",
+      "source_url": "https://console.groq.com/docs/deprecations",
+      "checked_on": "2026-12-04",
+      "note": "Applies to free and developer-tier usage; enterprise customers with a committed-spend contract are not affected."
+    },
+    {
+      "provider": "groq",
+      "model": "groq/compound",
+      "retires_on": "2026-09-21",
+      "replacement": null,
+      "source_url": "https://console.groq.com/docs/deprecations",
+      "checked_on": "2026-12-04",
+      "note": "Groq names no replacement."
+    },
+    {
+      "provider": "groq",
+      "model": "groq/compound-mini",
+      "retires_on": "2026-09-21",
+      "replacement": null,
+      "source_url": "https://console.groq.com/docs/deprecations",
+      "checked_on": "2026-12-04",
+      "note": "Groq names no replacement."
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o-2024-05-13",
+      "retires_on": "2026-10-23",
+      "replacement": "gpt-5.6-sol",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5",
+      "retires_on": "2026-12-11",
+      "replacement": "gpt-6.2-sol",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5-2025-08-07",
+      "retires_on": "2026-12-11",
+      "replacement": "gpt-6.2-sol",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5-mini",
+      "retires_on": "2026-12-11",
+      "replacement": "gpt-6.1-terra",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5-mini-2025-08-07",
+      "retires_on": "2026-12-11",
+      "replacement": "gpt-6.1-terra",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5-nano",
+      "retires_on": "2026-12-11",
+      "replacement": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5-nano-2025-08-07",
+      "retires_on": "2026-12-11",
+      "replacement": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "o3",
+      "retires_on": "2026-12-11",
+      "replacement": "gpt-6.2-sol",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "o3-2025-04-16",
+      "retires_on": "2026-12-11",
+      "replacement": "gpt-6.2-sol",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o-2024-08-06",
+      "retires_on": "2027-01-14",
+      "replacement": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o-2024-11-20",
+      "retires_on": "2027-01-14",
+      "replacement": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o-mini-2024-07-18",
+      "retires_on": "2027-01-14",
+      "replacement": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4.1-2025-04-14",
+      "retires_on": "2027-01-14",
+      "replacement": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "retires_on": "2027-01-14",
+      "replacement": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.1",
+      "retires_on": "2027-04-01",
+      "replacement": "gpt-6.2-sol",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.1-2025-11-13",
+      "retires_on": "2027-04-01",
+      "replacement": "gpt-6.2-sol",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4-nano",
+      "retires_on": "2027-04-01",
+      "replacement": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4-nano-2026-03-17",
+      "retires_on": "2027-04-01",
+      "replacement": "gpt-6-luna",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "checked_on": "2026-12-04"
+    }
+  ]
+}

@@ -190,6 +190,25 @@ def test_bad_requests_are_400_and_write_nothing(
     assert db.objects == []
 
 
+def test_outputs_from_a_retired_model_can_still_be_imported(import_env: Any) -> None:
+    # Comparing a retired model's recorded outputs is the main use of an import,
+    # so only the judge, which EvalLab calls, is checked against the list.
+    client, db, _ = import_env
+    res = _post(
+        client,
+        _jsonl(ROWS),
+        baseline_model="llama-3.3-70b-versatile",
+        baseline_provider="groq",
+        candidate_model="gpt-4o-2024-05-13",
+        candidate_provider="openai",
+    )
+    assert res.status_code == 201, res.text
+    assert [a.model for a in db.of(models.Agent)] == [
+        "llama-3.3-70b-versatile",
+        "gpt-4o-2024-05-13",
+    ]
+
+
 def test_import_needs_the_owner_key_in_public_read_mode(
     import_env: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

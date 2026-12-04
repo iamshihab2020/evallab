@@ -1,8 +1,15 @@
-from datetime import datetime
-from typing import Any, Literal
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    model_validator,
+)
 
 from src.config import DEFAULT_MODEL
 
@@ -755,6 +762,8 @@ class RunDetail(RunRead):
     case_results: list[CaseResultRead]
     stats: RunStats | None
     failure_clusters: list[FailureCluster] | None = None
+    # The run's agent or judge model on the retirement list, if either is.
+    retirements: list["RunRetirement"] = []
 
 
 class CompareInsightContent(BaseModel):
@@ -1001,3 +1010,98 @@ class StudyDetail(BaseModel):
     # Human scores changed after they were first saved. In blind mode the judge's
     # score is revealed on the first save, so these may have been anchored by it.
     human_scores_edited: int
+
+
+# --- Model retirements (services/retirements.py, data/retirements.json) ---
+
+# A model ID as a provider's API takes it: no spaces, or it could never match.
+ModelId = Annotated[str, StringConstraints(pattern=r"^\S+$")]
+
+
+class RetirementEntry(BaseModel):
+    """One model's shutdown, as its provider's deprecation page states it.
+
+    Unknown keys are refused, so a misspelt field fails loudly instead of being
+    dropped. Both dates must be written YYYY-MM-DD.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # As EvalLab names providers: "groq", "openai".
+    provider: str = Field(pattern=r"^[a-z0-9]+$")
+    model: ModelId
+    retires_on: date
+    # Required, but null when the provider names no replacement.
+    replacement: ModelId | None
+    # The provider's own deprecation page.
+    source_url: str = Field(pattern=r"^https://\S+$")
+    # When a person last read that page and confirmed this entry.
+    checked_on: date
+    note: str | None = None
+
+
+class RetirementList(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    about: str = ""
+    entries: list[RetirementEntry]
+
+    @model_validator(mode="after")
+    def _one_entry_per_model(self) -> "RetirementList":
+        seen: set[tuple[str, str]] = set()
+        for entry in self.entries:
+            key = (entry.provider, entry.model)
+            if key in seen:
+                raise ValueError(f"{entry.provider} {entry.model} is listed twice")
+            seen.add(key)
+        return self
+
+
+class RetirementNotice(RetirementEntry):
+    """An entry as it stands today."""
+
+    # retires_on minus today, in UTC days: 0 on the shutdown date, negative after.
+    days_left: int
+    # From the shutdown date on. A Groq model is refused from then.
+    retired: bool
+
+
+class RetirementAgentRef(BaseModel):
+    id: UUID
+    name: str
+    # "provider": the agent's provider and model both matched. "name": the agent
+    # names no provider (outputs imported without one), so only the model did.
+    matched_on: Literal["provider", "name"]
+    # The agent's newest completed run whose judge is still current: the one a
+    # swap to the replacement starts from.
+    latest_run_id: UUID | None
+    # The newest run on the replacement model with the same frozen cases, judge
+    # and rubric, so it can form a swap with latest_run_id.
+    swap_run_id: UUID | None
+    swap_run_status: str | None
+
+
+class RetirementMatch(RetirementNotice):
+    agents: list[RetirementAgentRef]
+    # Some run was scored by this model as its judge.
+    used_as_judge: bool
+
+
+class RunRetirement(RetirementNotice):
+    role: Literal["agent", "judge"]
+    matched_on: Literal["provider", "name"]
+
+
+class Retirements(BaseModel):
+    today: date
+    # The list is only as fresh as its least recently checked entry.
+    oldest_checked_on: date | None
+    days_since_check: int | None
+    # Over 30 days since that check.
+    stale: bool
+    entries: list[RetirementEntry]
+    # Entries some agent or judge uses, soonest first.
+    matches: list[RetirementMatch]
+
+
+RunDetail.model_rebuild()

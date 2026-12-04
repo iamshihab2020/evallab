@@ -591,6 +591,8 @@ export type RunDetail = Run & {
   case_results: CaseResult[];
   stats: RunStats | null;
   failure_clusters: FailureCluster[] | null;
+  // The run's agent or judge model, where either is on the retirement list.
+  retirements: RunRetirement[];
 };
 
 export type CompareInsight = {
@@ -780,4 +782,59 @@ export type StudyDetail = {
     verdicts: StudyTestSetVerdict[];
   };
   human_scores_edited: number;
+};
+
+// --- Model retirements (GET /api/v1/retirements) ---
+
+/** One model's shutdown, as its provider's deprecation page states it. */
+export type RetirementEntry = {
+  provider: string;
+  model: string;
+  /** YYYY-MM-DD, a UTC date. */
+  retires_on: string;
+  replacement: string | null;
+  source_url: string;
+  /** When a person last read the source page. YYYY-MM-DD. */
+  checked_on: string;
+  note: string | null;
+};
+
+export type RetirementNotice = RetirementEntry & {
+  /** retires_on minus today, in UTC days: 0 on the date, negative after. */
+  days_left: number;
+  /** From the shutdown date on. */
+  retired: boolean;
+};
+
+/** "name": the agent names no provider, so only the model string matched. */
+export type RetirementMatchedOn = "provider" | "name";
+
+export type RetirementAgentRef = {
+  id: string;
+  name: string;
+  matched_on: RetirementMatchedOn;
+  /** The newest completed run with a current judge: where a swap starts. */
+  latest_run_id: string | null;
+  /** A run on the replacement that can pair with it, if one exists. */
+  swap_run_id: string | null;
+  swap_run_status: RunStatus | null;
+};
+
+export type RetirementMatch = RetirementNotice & {
+  agents: RetirementAgentRef[];
+  used_as_judge: boolean;
+};
+
+export type RunRetirement = RetirementNotice & {
+  role: "agent" | "judge";
+  matched_on: RetirementMatchedOn;
+};
+
+export type Retirements = {
+  today: string;
+  oldest_checked_on: string | null;
+  days_since_check: number | null;
+  stale: boolean;
+  entries: RetirementEntry[];
+  matches: RetirementMatch[];
 };

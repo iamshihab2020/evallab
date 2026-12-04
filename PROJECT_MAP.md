@@ -44,7 +44,8 @@ evallab/
 │   │   │   ├── routes/            # HTTP endpoints (one module per resource)
 │   │   │   │   ├── health.py  auth.py  test_sets.py  test_cases.py  agents.py
 │   │   │   │   ├── runs.py  rubrics.py  calibration.py  studies.py
-│   │   │   │   ├── imports.py  swaps.py  usage.py  seeds.py  debug.py
+│   │   │   │   ├── imports.py  swaps.py  retirements.py  usage.py
+│   │   │   │   ├── seeds.py  debug.py
 │   │   │   ├── services/          # Business logic (no HTTP concerns)
 │   │   │   │   ├── runner.py       # Orchestrates a full eval run
 │   │   │   │   ├── llm.py          # Groq or endpoint client: rate limiters + retries
@@ -65,7 +66,11 @@ evallab/
 │   │   │   │   ├── planner.py      # Paired cases a tolerance needs
 │   │   │   │   ├── checks.py       # Judge-free checks on one output
 │   │   │   │   ├── drift.py        # How two runs' checks differ
+│   │   │   │   ├── retirements.py  # The retirement list and what it hits
 │   │   │   │   └── exporter.py     # Markdown export of a run
+│   │   │   ├── data/
+│   │   │   │   ├── retirements.json# Model retirements, kept by hand
+│   │   │   │   └── README.md       # Its fields and the monthly upkeep
 │   │   │   └── seeds/              # Demo datasets (idempotent loaders)
 │   │   │       ├── sms_support_v1.py  code_review_v1.py
 │   │   │       ├── mental_health_v1.py  load_all.py
@@ -107,10 +112,13 @@ evallab/
 **App wiring**
 
 - **`main.py`** — Creates the `FastAPI` app, registers CORS, mounts all routers
-  under `/api/v1`, and defines a **lifespan** hook that on startup (1) auto-seeds
-  the three demo datasets (idempotent) and (2) heals orphaned/stuck runs.
+  under `/api/v1`, and defines a **lifespan** hook that on startup (1) reads
+  and checks the retirement list, so a malformed entry stops the API, (2)
+  auto-seeds the three demo datasets (idempotent) and (3) heals orphaned/stuck
+  runs.
 - **`config.py`** — `pydantic-settings` reads `DATABASE_URL`, `GROQ_API_KEY`,
   `EVALLAB_API_KEY`, `EVALLAB_PUBLIC_READ`, `CORS_ORIGINS` from `.env`.
+  `DEFAULT_MODEL` is the model new agents and judges start on.
 - **`db.py`** — Async SQLAlchemy engine (`create_async_engine`) + `async_sessionmaker`.
 - **`deps.py`** — `verify_api_key`: no-op when `EVALLAB_API_KEY` is unset (local
   dev). Otherwise the `X-API-Key` header must be the owner key, except that with
@@ -152,12 +160,18 @@ evallab/
   `/{id}/cluster-failures`, `/{id}/export` (Markdown), `/{id}/retry` (errored
   or missing cases only; an endpoint run needs its key again),
   `/{id}/rejudge` (score stored outputs with another judge), `/{id}/replay`
-  (an imported run's inputs through a candidate model, as a new run on the same
-  cases, judge and rubric), delete.
+  (a run's inputs through a candidate model, as a new run on the same frozen
+  cases, judge and rubric), delete. A Groq model past its date on the
+  retirement list is refused as an agent, a candidate or a judge; a run's
+  detail lists its agent and judge models that are on the list.
 - `rubrics` — list, read and append judge rubric versions.
 - `studies` — create, list, read and delete judge studies.
 - `imports` — `POST /imports`: a JSONL or CSV file with both models' outputs
   becomes a test set, a snapshot and two runs that only the judge scores.
+- `retirements` — `GET /retirements`: the retirement list, how long since it
+  was checked, and the entries some agent's model or some run's judge falls
+  under, with each agent's latest usable run and any run on the replacement
+  that could pair with it.
 - `swaps` — create, list, read and delete swaps. Creating one decides it once and
   stores the result with its `report_hash`; the runs it pins cannot be deleted or
   retried. `/{id}/export?format=json` sends the hashed bytes, `/{id}/verify`
@@ -238,6 +252,12 @@ evallab/
 - **`pricing.py`** — Per-model token→USD rates (Groq pricing). `is_priced` says
   whether a call has a known rate; one without (an unknown model, or any call
   to a custom endpoint) makes a run's cost unknown, never $0.
+- **`retirements.py`** — Reads `data/retirements.json` once and checks it
+  strictly (every entry needs a source and a check date; dates are
+  `YYYY-MM-DD`; unknown keys and duplicates are refused). Matches on provider
+  and exact model string; an import with no provider matches on the string
+  alone and says so. Day counts are UTC days, and a model counts as retired
+  from its date on. Groq refusals read it through `retired_on_groq`.
 - **`exporter.py`** — Renders a completed run as Markdown.
 
 **Migrations (`alembic/versions/`)** — schema evolves across 16 numbered
@@ -285,7 +305,11 @@ test set's output schema, and the address a run's agent was called at).
   `judge-trust.tsx` holds the swap page's "Judge trust" card and the
   "Verdict withheld" state of its verdict. `endpoint-fields.tsx` is the base
   URL, key and requests-per-minute fields a run, a replay and a retry share;
-  `replay-dialog.tsx` replays an imported run against a candidate.
+  `replay-dialog.tsx` replays a run against a candidate, and opens filled in
+  from a `?replay=<model>` link. `retirement-notice.tsx` shows a model's
+  retirement on the agents list, an agent's page and a run's page, with the
+  next step towards a swap to the replacement (`lib/retirements.ts` holds the
+  query and the 90-day and 30-day rules); it is built on the shadcn `Alert`.
 - **Design tokens** live in `app/globals.css`: colours for both themes, the
   `--better` / `--worse` pair every delta reads, and the `.eyebrow`,
   `.font-display`, `.fade-up` and `.skeleton` utilities. Fonts (IBM Plex Sans,
@@ -355,6 +379,11 @@ test set's output schema, and the address a run's agent was called at).
   and surfaced via `usage/today` in the nav **quota meter**.
 - **Seeding** → on every backend cold start, `seeds/load_all.py` idempotently
   loads SMS Support, Code Review, and Mental Health demo datasets.
+- **Retirement watch** → `GET /retirements` matches `data/retirements.json`
+  against agents and judges. A retiring agent's "Start a swap" pairs its latest
+  run with a run on the replacement if one exists; otherwise it opens that run
+  with the replay dialog filled in, or, when this server cannot call the
+  replacement, the import page.
 
 ### Config / auth flow
 
