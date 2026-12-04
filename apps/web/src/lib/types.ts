@@ -241,6 +241,50 @@ export type SwapFlipCase = {
   slice?: string | null;
 };
 
+/** A value with its interval; null where it cannot be computed. */
+export type TrustInterval = {
+  value: number | null;
+  low: number | null;
+  high: number | null;
+};
+
+/**
+ * The judge measured against human labels on a swap's own outputs
+ * (judge_trust.py). Read live; never part of the hashed report.
+ */
+export type SwapJudgeTrust = {
+  paired_cases: number;
+  labelled: number;
+  labelled_baseline: number;
+  labelled_candidate: number;
+  human_pass: number;
+  human_fail: number;
+  // Weighted kappa over 1-5; TPR and TNR as fractions.
+  kappa: TrustInterval;
+  tpr: TrustInterval;
+  tnr: TrustInterval;
+  baseline_judge_pass_rate: number;
+  candidate_judge_pass_rate: number;
+  // Fractions, corrected for the judge's errors.
+  baseline_corrected: TrustInterval;
+  candidate_corrected: TrustInterval;
+  corrected_difference_pp: TrustInterval;
+  undefined_share: number | null;
+  // "withheld" is how the verdict is shown, not a verdict.
+  gate: "open" | "withheld";
+  gate_reasons: string[];
+  caution: string | null;
+  level: number;
+  resamples: number;
+  seed: number;
+  thresholds: {
+    min_labels: number;
+    min_per_class: number;
+    caution_below: number;
+    kappa_floor: number;
+  };
+};
+
 export type SwapVerification = {
   status: "matches" | "differs" | "method_changed";
   matches: boolean;

@@ -6,12 +6,14 @@ baseline by more than a tolerance (services/swap_verdict.py). The result is
 computed once, here, stored with its ``report_hash``, and never recomputed on
 read. ``/verify`` rebuilds it on request to prove nothing under it changed
 (services/swap_report.py). ``/plan`` says, before a swap, how many paired cases
-a tolerance needs (services/planner.py).
+a tolerance needs (services/planner.py). ``/judge-trust`` measures the judge
+against human labels on the swap's outputs, live (services/judge_trust.py).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import asdict
 from typing import Literal
 from uuid import UUID
 
@@ -24,6 +26,8 @@ from src.deps import verify_api_key
 from src.models import (
     Agent,
     AgentVersion,
+    CaseResult,
+    HumanScore,
     JudgeRubric,
     Run,
     Swap,
@@ -31,15 +35,17 @@ from src.models import (
     TestSetSnapshot,
 )
 from src.schemas import (
+    JudgeTrustThresholds,
     SwapCreate,
     SwapFlipCase,
+    SwapJudgeTrust,
     SwapPlan,
     SwapRead,
     SwapResult,
     SwapRunSummary,
     SwapVerification,
 )
-from src.services import planner, swap_report
+from src.services import judge_trust, planner, swap_report
 
 router = APIRouter(prefix="/swaps", tags=["swaps"], dependencies=[Depends(verify_api_key)])
 
@@ -257,6 +263,70 @@ async def verify_swap(swap_id: UUID, db: AsyncSession = Depends(get_db)) -> Swap
         candidate=candidate,
         tolerance_pp=swap.tolerance_pp,
         alpha=swap.alpha,
+    )
+
+
+async def _labels(db: AsyncSession, run: Run) -> dict[UUID, int]:
+    """Human scores on a run's outputs, by test case id.
+
+    A label is about an output, and re-judging copies outputs, so a label may
+    sit on the run itself, on the run it re-judged, or on another re-judge of
+    that run. The run's own label wins, then its source's, then the others by
+    run id.
+    """
+    root = run.source_run_id or run.id
+    related = set(
+        (
+            await db.scalars(select(Run.id).where((Run.id == root) | (Run.source_run_id == root)))
+        ).all()
+    )
+    rows = (
+        await db.execute(
+            select(CaseResult.run_id, CaseResult.test_case_id, HumanScore.score)
+            .join(HumanScore, HumanScore.case_result_id == CaseResult.id)
+            .where(CaseResult.run_id.in_(related | {run.id}))
+        )
+    ).all()
+    rank = {run.id: 0, root: 1}
+    labels: dict[UUID, int] = {}
+    for _run_id, case_id, score in sorted(rows, key=lambda r: (rank.get(r[0], 2), str(r[0]))):
+        labels.setdefault(case_id, score)
+    return labels
+
+
+@router.get("/{swap_id}/judge-trust", response_model=SwapJudgeTrust)
+async def swap_judge_trust(swap_id: UUID, db: AsyncSession = Depends(get_db)) -> SwapJudgeTrust:
+    """The judge against human labels on this swap's paired cases, computed now.
+
+    The judge scores are the stored ones the verdict was made from; the labels
+    are read live, so the answer changes as outputs are labelled.
+    """
+    swap = await _get_swap(db, swap_id)
+    baseline = await db.get(Run, swap.baseline_run_id)
+    candidate = await db.get(Run, swap.candidate_run_id)
+    if baseline is None or candidate is None:  # the foreign keys refuse this
+        raise HTTPException(404, "Run not found")
+    base_labels = await _labels(db, baseline)
+    cand_labels = await _labels(db, candidate)
+    cases = [
+        judge_trust.TrustCase(
+            baseline_score=row["baseline_score"],
+            candidate_score=row["candidate_score"],
+            baseline_label=base_labels.get(UUID(row["case_id"])),
+            candidate_label=cand_labels.get(UUID(row["case_id"])),
+        )
+        for row in swap.result["cases"]
+        if row["outcome"] in swap_report.PAIRED_OUTCOMES
+    ]
+    trust = judge_trust.assess(cases, alpha=swap.alpha)
+    return SwapJudgeTrust(
+        **asdict(trust),
+        thresholds=JudgeTrustThresholds(
+            min_labels=judge_trust.MIN_LABELS,
+            min_per_class=judge_trust.MIN_PER_CLASS,
+            caution_below=judge_trust.CAUTION_BELOW,
+            kappa_floor=judge_trust.KAPPA_FLOOR,
+        ),
     )
 
 

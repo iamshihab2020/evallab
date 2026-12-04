@@ -69,6 +69,8 @@ _PAIR: dict[SwapCaseOutcome, tuple[bool, bool]] = {
     "to_pass": (False, True),
 }
 _OUTCOME: dict[tuple[bool, bool], SwapCaseOutcome] = {pair: o for o, pair in _PAIR.items()}
+# Outcomes of a case scored on both sides: the cases the verdict counts.
+PAIRED_OUTCOMES = frozenset(_PAIR)
 
 
 # --- canonical form and hash ----------------------------------------------

@@ -14,7 +14,7 @@ on a categorical scale. Two forms are reported:
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import TypedDict, TypeVar
 
 SCORES = (1, 2, 3, 4, 5)
@@ -132,6 +132,36 @@ def bootstrap_ci(
     return percentile_bootstrap(pairs, weighted_kappa, level=level, resamples=resamples, seed=seed)
 
 
+def resamples_of(items: Sequence[T], *, resamples: int, seed: int) -> Iterator[list[T]]:
+    """Bootstrap resamples of ``items``: each draws len(items) with replacement.
+
+    The same items, count and seed always give the same resamples, so several
+    statistics computed from one call are resampled jointly.
+    """
+    rng = random.Random(seed)
+    n = len(items)
+    for _ in range(resamples):
+        yield [items[rng.randrange(n)] for _ in range(n)]
+
+
+def percentile_interval(
+    values: Sequence[float], *, level: float, resamples: int
+) -> tuple[float, float] | None:
+    """The percentile interval of the defined resample values.
+
+    None when the statistic was undefined in more than half the resamples.
+    """
+    # Mostly degenerate resamples (raters almost never vary): no honest interval.
+    if len(values) < resamples // 2:
+        return None
+    ordered = sorted(values)
+    # Cut the same number of values off each end, so the interval for -x is
+    # exactly the negated interval for x: flipping a pair's order (A - B vs
+    # B - A) must not move its bounds.
+    cut = int((1.0 - level) / 2 * len(ordered))
+    return ordered[cut], ordered[len(ordered) - 1 - cut]
+
+
 def percentile_bootstrap(
     items: Sequence[T],
     statistic: Callable[[Sequence[T]], float | None],
@@ -145,22 +175,11 @@ def percentile_bootstrap(
     None below MIN_CI_CASES items, or when the statistic is undefined in more
     than half the resamples.
     """
-    n = len(items)
-    if n < MIN_CI_CASES:
+    if len(items) < MIN_CI_CASES:
         return None
-    rng = random.Random(seed)
-    values: list[float] = []
-    for _ in range(resamples):
-        sample = [items[rng.randrange(n)] for _ in range(n)]
-        value = statistic(sample)
-        if value is not None:
-            values.append(value)
-    # Mostly degenerate resamples (raters almost never vary): no honest interval.
-    if len(values) < resamples // 2:
-        return None
-    values.sort()
-    # Cut the same number of values off each end, so the interval for -x is
-    # exactly the negated interval for x: flipping a pair's order (A - B vs
-    # B - A) must not move its bounds.
-    cut = int((1.0 - level) / 2 * len(values))
-    return values[cut], values[len(values) - 1 - cut]
+    values = [
+        value
+        for sample in resamples_of(items, resamples=resamples, seed=seed)
+        if (value := statistic(sample)) is not None
+    ]
+    return percentile_interval(values, level=level, resamples=resamples)

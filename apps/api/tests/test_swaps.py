@@ -16,7 +16,14 @@ from fastapi import BackgroundTasks, HTTPException
 
 from src import models
 from src.routes.runs import delete_run, retry_run_cases
-from src.routes.swaps import create_swap, export_swap, get_swap, plan_swap, verify_swap
+from src.routes.swaps import (
+    create_swap,
+    export_swap,
+    get_swap,
+    plan_swap,
+    swap_judge_trust,
+    verify_swap,
+)
 from src.schemas import SwapCreate
 from src.services import swap_report
 
@@ -591,6 +598,87 @@ async def test_verify_names_a_report_made_by_older_statistics_code() -> None:
     assert v.status == "method_changed"
     assert v.matches is False
     assert (v.stored_method_version, v.current_method_version) == (0, 1)
+
+
+# --- judge trust ------------------------------------------------------------------
+
+
+class _TrustDb(_SwapDb):
+    """Adds re-judge links and human labels, {(run id, case id): score}."""
+
+    def __init__(self, *args: Any, labels: dict[tuple[UUID, UUID], int], **kw: Any) -> None:
+        super().__init__(*args, **kw)
+        self.labels = labels
+
+    async def scalars(self, stmt: Any) -> Any:
+        if stmt.column_descriptions[0]["entity"] is not models.Run:
+            return await super().scalars(stmt)
+        # The runs sharing the outputs: the root and every re-judge of it.
+        root = next(iter(stmt.compile().params.values()))
+        ids = [r.id for r in self.runs.values() if root in (r.id, r.source_run_id)]
+
+        class _R:
+            def all(self) -> list[Any]:
+                return ids
+
+        return _R()
+
+    async def execute(self, stmt: Any) -> Any:
+        first = stmt.column_descriptions[0]
+        if first["entity"] is not models.CaseResult:
+            return await super().execute(stmt)
+        allowed = set(next(iter(stmt.compile().params.values())))
+        rows = [(run, case, score) for (run, case), score in self.labels.items() if run in allowed]
+
+        class _Rows:
+            def all(self) -> list[Any]:
+                return rows
+
+        return _Rows()
+
+
+@pytest.mark.asyncio
+async def test_judge_trust_without_labels_withholds_the_verdict() -> None:
+    a, b, versions = _pair()
+    cases, results = _thirty_two(a, b)
+    db = _TrustDb([a, b], results, cases, versions=versions, labels={})
+    created = await create_swap(_body(a, b), db)  # type: ignore[arg-type]
+
+    trust = await swap_judge_trust(created.id, db)  # type: ignore[arg-type]
+    assert trust.gate == "withheld"
+    assert trust.gate_reasons == ["No human labels on this swap's outputs yet."]
+    assert (trust.paired_cases, trust.labelled) == (30, 0)
+    assert trust.thresholds.min_labels == 30
+    # The stored verdict is untouched: withheld is shown, never stored.
+    assert created.result.verdict == "not_enough_data"
+
+
+@pytest.mark.asyncio
+async def test_judge_trust_finds_labels_on_the_runs_a_rejudge_shares_outputs_with() -> None:
+    a, b, versions = _pair()
+    source = _run()
+    stranger = _run()
+    b.source_run_id = source.id  # the candidate re-judged ``source``'s outputs
+    cases, results = _thirty_two(a, b)
+    labels = {(a.id, cases[i]): 5 for i in range(10)}
+    labels |= {(source.id, cases[i]): 2 for i in range(10, 15)}
+    labels[(source.id, cases[5])] = 1
+    labels[(b.id, cases[5])] = 5  # the run's own label wins over its source's
+    labels[(stranger.id, cases[20])] = 1  # another run's outputs: not used
+    labels[(a.id, cases[30])] = 3  # a case left out of the swap: not used
+    db = _TrustDb([a, b, source, stranger], results, cases, versions=versions, labels=labels)
+    created = await create_swap(_body(a, b), db)  # type: ignore[arg-type]
+
+    trust = await swap_judge_trust(created.id, db)  # type: ignore[arg-type]
+    assert (trust.labelled_baseline, trust.labelled_candidate) == (10, 6)
+    assert (trust.human_pass, trust.human_fail) == (11, 5)
+
+
+@pytest.mark.asyncio
+async def test_judge_trust_of_a_missing_swap_is_404() -> None:
+    with pytest.raises(HTTPException) as exc:
+        await swap_judge_trust(uuid4(), _TrustDb([], [], [], labels={}))  # type: ignore[arg-type]
+    assert exc.value.status_code == 404
 
 
 # --- runs a swap pins ------------------------------------------------------------
