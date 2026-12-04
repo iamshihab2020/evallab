@@ -70,11 +70,15 @@ evallab/
 │           │   ├── test-sets/  (list, new, [id])
 │           │   ├── agents/     (list, new, [id])
 │           │   ├── runs/       (list, new, [id], [id]/calibrate)
-│           │   └── compare/                  # Diff two runs
+│           │   ├── compare/                  # Diff two runs
+│           │   └── studies/    (list, [id])  # Judge studies
 │           ├── components/        # React components
-│           │   ├── ui/            # shadcn/ui primitives (button, table, dialog…)
+│           │   ├── ui/            # shadcn/ui primitives on Animate UI (dialog, select…)
 │           │   ├── lab/           # Custom themed primitives (badge, button, card)
+│           │   ├── landing/       # Home page: sign-test demo, live study, explore
+│           │   ├── study/         # Agreement matrix, κ forest plot, hypotheses
 │           │   ├── nav.tsx  quota-meter.tsx  wake-up-banner.tsx
+│           │   ├── row-link.tsx  skeleton.tsx  segmented-control.tsx
 │           │   ├── agent-form.tsx  featured-comparison.tsx  tour.tsx …
 │           └── lib/
 │               ├── api.ts         # fetch wrapper (injects X-API-Key)
@@ -154,16 +158,33 @@ per-dimension scores + token tracking).
 
 - **`app/`** — File-based App Router. Each primitive has list / new / detail
   pages: `test-sets`, `agents`, `runs` (+ a `[id]/calibrate` page), plus
-  `compare` for diffing two runs and a home `page.tsx`.
+  `compare` for diffing two runs, `studies` for judge studies and a home
+  `page.tsx`.
 - **`lib/api.ts`** — Central `fetch` wrapper: prefixes `NEXT_PUBLIC_API_BASE_URL`,
   sets JSON content type (skips for FormData), injects the `X-API-Key` header
   when `NEXT_PUBLIC_API_KEY` is set, and throws a typed `ApiError` on non-2xx.
 - **`lib/types.ts`** — TypeScript mirrors of the backend Pydantic schemas.
 - **`components/ui/`** — shadcn/ui primitives (button, table, dialog, select,
-  slider, tooltip, …); **`components/lab/`** — custom themed wrappers.
+  slider, tooltip, …). The Radix-based ones import from
+  `@animate-ui/react/primitives/radix-ui`, which has the same API with the
+  open, close and slide motion built in. **`components/lab/`** — custom themed
+  wrappers; `lab/button.tsx` adds the press animation to every button.
+- Shared page pieces: `page-header.tsx`, `row-link.tsx` (the rows of every
+  index page, real links that press), `skeleton.tsx` (list and detail loading
+  placeholders), `query-error.tsx` (a failed load with a retry),
+  `segmented-control.tsx`, `stat-strip.tsx`, `empty-state.tsx`.
 - Notable feature components: **`wake-up-banner.tsx`** (Render cold-start notice),
   **`quota-meter.tsx`** (daily Groq spend pill), `nav.tsx`, `agent-form.tsx`,
-  `featured-comparison.tsx`, `tour.tsx`.
+  `featured-comparison.tsx`, `tour.tsx`, and
+  **`landing/sign-test-demo.tsx`** (the interactive sign test on the home page).
+- **Design tokens** live in `app/globals.css`: colours for both themes, the
+  `--better` / `--worse` pair every delta reads, and the `.eyebrow`,
+  `.font-display`, `.fade-up` and `.skeleton` utilities. Fonts (IBM Plex Sans,
+  Serif and Mono) are loaded in `app/layout.tsx`.
+- **Motion** is set up once in `motion-provider.tsx`: it follows the OS
+  reduced-motion setting, and `tempo` there speeds up or slows down every
+  Animate UI animation at once. Hand-written motion takes its springs and
+  durations from `@animate-ui/react/utils/motion`.
 - **State/data:** TanStack Query v5 (`query-provider.tsx`); forms via React Hook
   Form + Zod; toasts via Sonner; theming via `next-themes`.
 
@@ -254,11 +275,12 @@ per-dimension scores + token tracking).
 | ------------------ | ---------------------------------------------------------------------- |
 | Framework          | **Next.js 16** (App Router) + **React 19**                             |
 | Language           | **TypeScript 5**                                                       |
-| Styling            | **TailwindCSS 4** + tw-animate-css                                     |
+| Styling            | **TailwindCSS 4** + tw-animate-css, IBM Plex via `next/font`           |
 | UI primitives      | **shadcn/ui** on **Radix UI**, lucide-react icons, CVA, tailwind-merge |
 | Data fetching      | **TanStack Query v5** (+ devtools)                                     |
 | Forms / validation | **React Hook Form** + **Zod** (`@hookform/resolvers`)                  |
-| Misc               | motion (animation), next-themes, sonner (toasts)                       |
+| Motion             | **Animate UI** (`@animate-ui/react`) on **Motion** 14                  |
+| Misc               | next-themes, sonner (toasts)                                           |
 
 ### Infrastructure / hosting
 

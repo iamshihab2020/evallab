@@ -22,7 +22,7 @@ If this file is ever regenerated (for example with `/init`), keep this "Hard rul
 
 | Layer            | Choice                                                                                                             |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Frontend         | Next.js 16 (App Router) + TypeScript + TailwindCSS + shadcn/ui                                                     |
+| Frontend         | Next.js 16 (App Router) + TypeScript + TailwindCSS + shadcn/ui, with Animate UI for motion                         |
 | Backend          | FastAPI (Python 3.11+), `uv` for package management                                                                |
 | Database         | PostgreSQL — Neon in prod, a Neon dev branch in dev (no docker-compose)                                            |
 | ORM / migrations | SQLAlchemy 2.0 (async) + Alembic                                                                                   |
@@ -93,7 +93,7 @@ EvalLab/
 ├── README.md         # public walkthrough
 ├── apps/
 │   ├── api/          # FastAPI + SQLAlchemy + Alembic + Groq client
-│   └── web/          # Next.js 15 + shadcn/ui
+│   └── web/          # Next.js 16 + shadcn/ui
 └── .github/workflows/
 ```
 

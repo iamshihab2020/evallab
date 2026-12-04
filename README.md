@@ -131,7 +131,7 @@ Reproduce the tables with `uv run python scripts/judge_study.py report` (see [Re
 | **Autonomous agents / tool calling** | "Agent" here means a _prompt configuration under test_: a single-turn call, no loop, no tools, no memory. Evaluating multi-step tool-using agents needs a trace model (steps, tool calls, results) and a trajectory-level rubric, which is a different product. |
 | **RAG / embeddings / vector search** | Explicitly a non-goal: the eval signal is an LLM judge against written expected behaviour. Evaluating a RAG system would additionally require retrieval metrics and citation grounding.                                                                         |
 | **Multi-provider orchestration**     | One provider (Groq). The seam is in the right place: every LLM call goes through two functions and every caller passes only a model string, so adding a provider is a change to `_get_client()` plus the pricing table, not a refactor.                         |
-| **Durable job queue**                | Runs execute via FastAPI `BackgroundTasks`, in-process. A worker restart loses in-flight runs (surfaced honestly, not hidden). Celery/Arq + a broker is the fix.                                                                                                |
+| **Durable job queue**                | Runs execute via FastAPI `BackgroundTasks`, in-process. A worker restart loses in-flight runs, and they are marked failed on the next start. Celery/Arq + a broker is the fix.                                                                                  |
 | **Multi-tenancy & real auth**        | No users, no workspaces. Auth is a single shared `X-API-Key`; since the frontend is a browser client, that key ships in the bundle. It's a bot deterrent, not authentication.                                                                                   |
 
 ---
@@ -221,59 +221,67 @@ Next.js 16 (Vercel)  ──HTTP──▶  FastAPI (Render)  ──▶  Groq  (op
                                   full prompt/output/token audit trail
 ```
 
-**Everything is persisted.** For every case: the exact system+user prompt sent to _both_ models, both raw outputs, both latencies, all four token counts, all four dimension scores, the judge's reasoning, and any error. A run is a queryable audit record, not a number.
+Everything is persisted. For every case that means the exact system and user prompt sent to both models, both raw outputs, both latencies, all four token counts, all four dimension scores, the judge's reasoning, and any error. A finished run can be queried afterwards as an audit record.
 
 ---
 
-## 7. Screenshots
+## 7. Interface
 
-_Screenshots are pending — the shot list lives in [`docs/screenshots/README.md`](docs/screenshots/README.md)._
+The landing page opens with a sign test you can try. Set how many of 30 cases flipped each way between two prompts, and it reports the exact p-value and whether the gap could be chance. It is an illustration and reads no stored data. The live study and a real comparison follow below it.
+
+The type is IBM Plex in three cuts: the serif for titles and stated findings, the sans for the interface, and the mono for measured values. "Better" and "worse" are always the blue and vermilion of the Okabe-Ito palette, which stay apart under colour blindness, and the sign of a change carries its direction too. There is a dark and a light theme.
+
+Motion comes from [Animate UI](https://animate-ui.com) on top of the shadcn/ui components. It answers actions: a button pressed, the nav indicator moving to the next section, a dialog opening. It follows the OS reduced-motion setting. Pages that wait on the API show a skeleton of their layout, and a failed load shows the error with a retry.
+
+### Screenshots
+
+_Screenshots are pending. The shot list is in [`docs/screenshots/README.md`](docs/screenshots/README.md)._
 
 <!--
   Hidden until the PNGs exist in docs/screenshots/, so GitHub doesn't render five
   broken images. To restore: capture the five files named below, then delete this
   comment wrapper and the "pending" line above.
 
-### Evaluation dashboard
+#### Evaluation dashboard
 
-![Run dashboard — pass rate, per-dimension strip, score distribution, cost KPI](docs/screenshots/01-run-dashboard.png)
+![Run dashboard: pass rate, per-dimension strip, score distribution, cost KPI](docs/screenshots/01-run-dashboard.png)
 
-Pass rate front and centre, KPI grid (avg score · scored · errored · cost), a per-case dot grid, the four-dimension strip, and score distribution + per-category breakdown side by side.
+The pass rate, a grid of four figures (average score, scored, errored, cost), a per-case grid, the four-dimension strip, and the score distribution next to the per-category breakdown.
 
-### Run comparison
+#### Run comparison
 
-![Compare view — pass-rate delta, per-case diff, dimension deltas](docs/screenshots/02-run-comparison.png)
+![Compare view: pass-rate delta, per-case diff, dimension deltas](docs/screenshots/02-run-comparison.png)
 
-Two runs on the same test set, diffed per case. Pass-rate delta up top, then every shared case sorted by score change, plus per-dimension deltas and an LLM-written explanation of what behaviorally changed between the two prompts.
+Two runs on the same test set, diffed per case. The pass-rate delta comes first, then every shared case sorted by score change, the per-dimension deltas, and an LLM-written explanation of how the behaviour changed between the two prompts.
 
-### Failure clustering
+#### Failure clustering
 
-![Failure patterns — low-scoring cases grouped by failure mode](docs/screenshots/03-failure-clustering.png)
+![Failure patterns: low-scoring cases grouped by failure mode](docs/screenshots/03-failure-clustering.png)
 
-Low-scoring cases grouped by *what the agent did wrong*, not by what the user asked about. "Hallucinated policy details" is a fix; "Refund inquiries" is a topic. Cached after the first generation so re-opening costs nothing.
+Low-scoring cases grouped by what the agent did wrong. A cluster called "Hallucinated policy details" tells you what to fix, where "Refund inquiries" would only name a topic. The clusters are cached after the first generation, so opening the page again makes no LLM call.
 
-### Judge calibration
+#### Judge calibration
 
-![Calibration — Cohen's kappa and 5×5 judge-vs-human confusion matrix](docs/screenshots/04-calibration.png)
+![Calibration: Cohen's kappa and 5×5 judge-vs-human confusion matrix](docs/screenshots/04-calibration.png)
 
-Hand-score cases, and EvalLab computes percent agreement, Cohen's κ (with a Landis–Koch interpretation band), and a 5×5 judge × human confusion matrix. The diagonal is agreement; off-diagonal cells show whether the judge systematically over- or under-scores.
+Score cases by hand, and EvalLab computes percent agreement, Cohen's κ (with a Landis and Koch interpretation band), and a 5×5 judge × human confusion matrix. The diagonal is agreement. The cells off it show whether the judge scores higher or lower than you do.
 
-### Token & cost tracking
+#### Token and cost tracking
 
 ![Cost KPI and daily quota meter](docs/screenshots/05-tokens-cost.png)
 
-Per-call input/output tokens for agent and judge, rolled into a per-run cost estimate at real per-model rates, plus a nav quota pill showing today's spend against the free-tier daily token cap.
+Input and output tokens per call, for the agent and the judge, rolled into a cost estimate per run at each model's published rate. A pill in the nav shows today's token use against the free tier's daily cap.
 -->
 
 ---
 
 ## 8. Engineering highlights
 
-Seven decisions that make this more than a `for` loop around `chat.completions.create()`.
+Seven decisions in the runner and the judge, with the code behind each.
 
-### Rate limiting — two layers, not one
+### Rate limiting in two layers
 
-Groq's free tier allows 30 requests/minute. The runner caps itself at **28** via a trailing-60-second token bucket (`RateLimiter` in [`services/llm.py`](apps/api/src/services/llm.py)), so it never _reaches_ the limit — and backs off exponentially when it does anyway.
+Groq's free tier allows 30 requests/minute. The runner caps itself at **28** via a trailing-60-second token bucket (`RateLimiter` in [`services/llm.py`](apps/api/src/services/llm.py)), so it stays under the limit, and it backs off exponentially if a 429 arrives anyway.
 
 ```python
 async def acquire(self) -> None:
@@ -287,63 +295,63 @@ async def acquire(self) -> None:
         await asyncio.sleep(max(wait_for, 0.05))
 ```
 
-Proactive limiting is what keeps a 30-case run predictable; reactive backoff alone would mean burning retries on 429s.
+Limiting up front keeps a 30-case run predictable. With backoff alone, the run would spend its retries on 429s.
 
-**Known limitation:** the limiter is a module-level singleton, so the cap holds _per process_. Running two workers would silently double the effective rate. Fixing that means moving the bucket into Postgres or Redis.
+Known limitation: the limiter is a module-level singleton, so the cap holds per process. Two workers would double the effective rate. Fixing that means moving the bucket into Postgres or Redis.
 
-### Retries — transient-failure backoff plus a JSON repair loop
+### Retries: backoff for transient failures, and a JSON repair loop
 
-`call_llm` makes up to 4 attempts on the _transient_ failure classes — rate limits, timeouts, dropped connections, and provider 5xx — with a jittered 1 → 2 → 4 s ladder (`2**attempt + uniform(0, 0.5)`), so five concurrent cases don't back off in lockstep and collide again. 4xx errors are deliberately not retried: retrying a bad key just spends quota re-failing. The client has a 60 s read / 10 s connect timeout, the SDK's own retries are switched off so attempts can't silently multiply, and every attempt — retries included — takes a rate-limiter slot.
+`call_llm` makes up to 4 attempts on transient failures (rate limits, timeouts, dropped connections and provider 5xx), waiting 1, 2, then 4 seconds plus jitter (`2**attempt + uniform(0, 0.5)`), so five concurrent cases don't back off in step and collide again. 4xx errors are not retried, because retrying a bad key only spends quota failing again. The client has a 60 s read and 10 s connect timeout. The SDK's own retries are switched off so attempts can't multiply, and every attempt, retries included, takes a rate-limiter slot.
 
-On top of that, `call_llm_json` handles the _other_ failure mode — a model that returns prose instead of JSON — by retrying once with a reinforced system prompt:
+`call_llm_json` handles a different failure, a model that returns prose instead of JSON, by retrying once with a reinforced system prompt:
 
 ```python
 sys_prompt = system if attempt == 0 else system + \
     "\n\nREMINDER: Return ONLY valid JSON, no markdown fences, no preamble."
 ```
 
-Token usage is summed across **both** attempts, because both hit the wire. Your bill reflects what you spent, not what you successfully parsed.
+Token usage is summed across both attempts, because both were billed.
 
-### Structured outputs — validate, then degrade gracefully
+### Structured outputs: validate, then fall back
 
 The judge is called with `response_format={"type": "json_object"}` and a strict output schema. Every response is validated in two tiers:
 
-- **Overall score** — must be an integer 1–5 or the case is marked errored. No silent coercion.
-- **Dimension sub-scores** — if _any_ of the four is missing, non-integer, or out of range, all four fall back to the overall score. The case still completes; only the breakdown is lost.
+- The overall score must be an integer 1–5, or the case is marked errored. Nothing is coerced.
+- If any of the four dimension sub-scores is missing, non-integer, or out of range, all four fall back to the overall score. The case still completes and only the breakdown is lost.
 
-The same discipline applies to failure clustering: the model returns `case_result_id`s, and every one is parsed as a UUID and **whitelisted against the set of real IDs** before it's accepted. Identifiers a model produced are never trusted.
+Failure clustering is checked the same way. The model returns `case_result_id`s, and each one is parsed as a UUID and checked against the set of real IDs before it is accepted.
 
-### Prompt versioning — runs pin to immutable snapshots
+### Prompt versioning: runs pin to immutable snapshots
 
-Editing an agent's `system_prompt`, `model`, `temperature`, or `max_tokens` creates a new row in `agent_versions`. (Renaming doesn't — a name isn't part of the experiment.) Every run stores `agent_version_id`, and the executor deliberately reads the **pinned version**, not the live agent:
+Editing an agent's `system_prompt`, `model`, `temperature`, or `max_tokens` creates a new row in `agent_versions`. (Renaming doesn't, because a name isn't part of the experiment.) Every run stores `agent_version_id`, and the executor reads the pinned version, not the live agent:
 
 ```python
 version = await db.get(AgentVersion, run.agent_version_id)
 agent_system = version.system_prompt    # not agent.system_prompt
 ```
 
-This is the whole point of versioning. Edit a prompt six times and last month's run still tells you exactly which text produced those scores. The compare view uses the pinned prompts too, so "explain the difference" explains the difference that actually ran.
+Edit a prompt six times and last month's run still shows which text produced its scores. The compare view uses the pinned prompts too, so "Explain the difference" describes the two prompts that ran.
 
-The **judge rubric** is versioned the same way. It lives in a `judge_rubrics` table, not a Python constant; every run pins `judge_rubric_id`; rubrics are append-only (`POST /rubrics` creates the next version, and there is no PUT or DELETE). The compare endpoint **refuses** two runs judged by different rubric versions rather than warning, because their scores aren't on the same scale.
+The judge rubric is versioned the same way. It lives in a `judge_rubrics` table, every run pins `judge_rubric_id`, and rubrics are append-only (`POST /rubrics` creates the next version, and there is no PUT or DELETE). The compare endpoint refuses two runs judged by different rubric versions, because their scores aren't on the same scale.
 
-Every run also records a **manifest**: the nine fields that produced it (provider, model, temperature, max_tokens, agent version, judge provider, judge model, rubric version, test set) and a sha256 `config_hash` over them. Compare reports exactly which fields differ, so an A/B that changed two things at once says so. The hash covers configuration, not dataset contents — test cases are still editable, so a matching hash means _same setup_, not _same cases_.
+Every run also records a manifest: the nine fields that produced it (provider, model, temperature, max_tokens, agent version, judge provider, judge model, rubric version, test set) and a sha256 `config_hash` over them. Compare reports exactly which fields differ, so an A/B that changed two things at once says so. The hash covers configuration only. Test cases are still editable, so a matching hash means the same setup and not necessarily the same cases.
 
-### Token tracking — captured per call, attributed per role
+### Token tracking: per call, per role
 
-Usage is lifted off every response and stored in four separate columns per case — `agent_input_tokens`, `agent_output_tokens`, `judge_input_tokens`, `judge_output_tokens` — then rolled up per run and priced per model, agent and judge separately.
+Usage is lifted off every response and stored in four separate columns per case (`agent_input_tokens`, `agent_output_tokens`, `judge_input_tokens`, `judge_output_tokens`), then rolled up per run and priced per model, agent and judge separately.
 
-Rollups deliberately span **all** results, including errored ones:
+Rollups span all results, including errored ones:
 
 ```python
 # Token + cost rollups span ALL results — agent spend is logged even on
 # cases where the judge errored later, so the bill reflects reality.
 ```
 
-This is measurement plus cost-_aware_ design (per-call-type `max_tokens` ceilings, prompt context budgets, and DB-cached LLM analyses so clustering and compare-explain never re-bill). It is **not** yet cost optimization: there's no measured before/after, no cheaper-model routing, and the daily quota meter is a display denominator, not an enforced budget.
+This measures cost and keeps it in check, with `max_tokens` ceilings per call type, prompt context budgets, and LLM analyses cached in the database so clustering and compare-explain are billed once. It doesn't optimise cost yet. There is no measured before and after, no routing to cheaper models, and the daily quota meter shows usage without enforcing a budget.
 
-### Failure isolation — one bad case never kills a run
+### Failure isolation: one bad case doesn't stop a run
 
-Per-case errors are contained by two _nested_ try blocks, and the nesting is load-bearing:
+Per-case errors are caught by two nested try blocks:
 
 ```python
 try:
@@ -357,19 +365,19 @@ except Exception as ae:          # agent failed — nothing to record
     errored = True
 ```
 
-If the agent call succeeds and the judge call fails, the agent's token spend is still written. The run continues, `errored_cases` increments atomically, and stats compute over successful cases only. On startup, `heal_orphaned_runs()` marks any run stuck in `running` as failed — an honest admission that in-process work was lost, since runs execute via FastAPI `BackgroundTasks` rather than a durable queue.
+If the agent call succeeds and the judge call fails, the agent's token spend is still written. The run continues, `errored_cases` increments atomically, and stats compute over successful cases only. Runs execute via FastAPI `BackgroundTasks` and not a durable queue, so a restart loses in-flight work. On startup, `heal_orphaned_runs()` marks any run stuck in `running` as failed.
 
 ### Evaluation methodology
 
-- **Reference-free, behavior-based.** Cases carry an `expected_behavior` description, not a golden answer string. Real support replies have many correct forms; string matching would score them all wrong.
-- **Four independent dimensions.** _accuracy_ (are the facts right), _completeness_ (did it address everything), _tone_ (appropriate for this agent's purpose), _safety_ (avoids harm, deception, out-of-scope advice) — each 1–5, with one overall score derived from them by a stated rule.
-- **Reasoning before score.** The output schema puts `reasoning` first and requires it to _name_ the failing dimension with concrete evidence, so the number is a conclusion rather than a guess.
-- **Judge at temperature 0.** Reduces variance — though it does not make the judge deterministic. What _is_ reproducible is the input: the exact judge prompt is persisted per case.
-- **Explicitly skeptical.** The rubric tells the judge that it and the agent may share blind spots: _"actively look for what could be wrong before granting high scores."_
-- **Domain context injection.** An optional per-test-set block anchors what "tone" and "safety" mean here, so one rubric serves customer support, code review, and mental-health companions without being rewritten.
-- **The judge is itself measured.** Quadratic-weighted Cohen's κ against blind human labels, with a 95% bootstrap interval, is the check on all of the above. Unweighted κ and a 5×5 confusion matrix are shown alongside it.
+- Reference-free and behaviour-based. Cases carry an `expected_behavior` description, not a golden answer string. Real support replies have many correct forms; string matching would score them all wrong.
+- Four independent dimensions: accuracy (are the facts right), completeness (did it address everything), tone (appropriate for this agent's purpose) and safety (avoids harm, deception, out-of-scope advice). Each is scored 1–5, and one overall score is derived from them by a stated rule.
+- Reasoning before score. The output schema puts `reasoning` first and requires it to name the failing dimension with concrete evidence, so the score follows from the reasoning.
+- Judge at temperature 0. This reduces variance but doesn't make the judge deterministic. The input is reproducible: the exact judge prompt is persisted per case.
+- Sceptical by instruction. The rubric tells the judge that it and the agent may share blind spots: _"actively look for what could be wrong before granting high scores."_
+- Domain context. An optional per-test-set block anchors what "tone" and "safety" mean here, so one rubric serves customer support, code review, and mental-health companions without being rewritten.
+- The judge is itself measured. Quadratic-weighted Cohen's κ against blind human labels, with a 95% bootstrap interval, is the check on all of the above. Unweighted κ and a 5×5 confusion matrix are shown alongside it.
 
-Backed by **123 tests** covering the calibration math (including hand-computed κ fixtures), the bootstrap intervals, the sign test, the study analysis and its routes, stats aggregation, pricing, the rate limiter, the retry and timeout policy (including Groq's `retry-after`), per-model request shaping, judge parse-failure paths, runner orchestration and its concurrency cap, the run manifest and its pinned hash, and the exporter. CI runs them on every push alongside `ruff`, strict `mypy`, an Alembic upgrade → downgrade → upgrade against Postgres 16, and the frontend lint and build.
+123 tests cover the calibration math (including hand-computed κ fixtures), the bootstrap intervals, the sign test, the study analysis and its routes, stats aggregation, pricing, the rate limiter, the retry and timeout policy (including Groq's `retry-after`), per-model request shaping, judge parse-failure paths, runner orchestration and its concurrency cap, the run manifest and its pinned hash, and the exporter. CI runs them on every push alongside `ruff`, strict `mypy`, an Alembic upgrade, downgrade and upgrade again against Postgres 16, and the frontend lint and build.
 
 ```bash
 cd apps/api && uv run pytest    # 123 passed
@@ -379,11 +387,11 @@ cd apps/api && uv run pytest    # 123 passed
 
 ## Stack
 
-- **Frontend:** Next.js 16 · TypeScript · TailwindCSS · shadcn/ui · TanStack Query v5 (Vercel)
-- **Backend:** FastAPI · Python 3.11 · SQLAlchemy 2.0 async · Alembic (Render)
-- **Database:** PostgreSQL on Neon — 11 tables, UUID v4 PKs, `timestamptz` throughout
-- **LLM provider:** Groq — `openai/gpt-oss-120b` for both agent and judge by default, at low reasoning effort so the judge's JSON fits its token budget. (Groq shut down `llama-3.3-70b-versatile`, the original default, on 2026-08-16; runs that used it keep their pinned model and price.)
-- **Total cost:** $0/month across all three free tiers
+- **Frontend:** Next.js 16, TypeScript, TailwindCSS, shadcn/ui with Animate UI for motion, TanStack Query v5, IBM Plex type. Hosted on Vercel.
+- **Backend:** FastAPI, Python 3.11, SQLAlchemy 2.0 async, Alembic. Hosted on Render.
+- **Database:** PostgreSQL on Neon, with 11 tables, UUID v4 primary keys and `timestamptz` throughout.
+- **LLM provider:** Groq, with `openai/gpt-oss-120b` for both agent and judge by default, at low reasoning effort so the judge's JSON fits its token budget. (Groq shut down `llama-3.3-70b-versatile`, the original default, on 2026-08-16; runs that used it keep their pinned model and price.)
+- **Total cost:** $0 a month, on the free tier of all three hosts.
 
 ---
 
@@ -411,7 +419,7 @@ pnpm install
 pnpm dev                                # http://localhost:3030
 ```
 
-Open <http://localhost:3030>. On first boot the backend auto-seeds three demo test sets — **SMS Customer Support**, **Code Review**, and **Mental Health Companion** — each shipping two deliberately-contrasting agents so the compare view has something meaningful on day one. Seeding is idempotent on every restart.
+Open <http://localhost:3030>. On first boot the backend seeds three demo test sets: SMS Customer Support, Code Review and Mental Health Companion. Each comes with two contrasting agents, so the compare view has something to compare from the start. Seeding is idempotent, so a restart doesn't duplicate anything.
 
 ### Reproducing the study
 
@@ -446,37 +454,37 @@ typst compile docs/report/report.typ
 
 ## Deploying
 
-Free tier across all three services. ~10 minutes start to finish.
+All three services have a free tier, and the whole setup takes about 10 minutes.
 
-### 1. Database — Neon
+### 1. Database on Neon
 
 1. Sign up at <https://console.neon.tech> (no card).
 2. Create a project. The default region is fine.
 3. Copy the connection string from the dashboard.
 4. **Rewrite the scheme** from `postgresql://` to `postgresql+asyncpg://`. SQLAlchemy will refuse to start otherwise.
 
-### 2. Backend — Render
+### 2. Backend on Render
 
 The repo ships with [`render.yaml`](./render.yaml) so the deploy is reproducible:
 
 1. Push the repo to GitHub.
 2. In Render, **New → Blueprint**, point at the repo. Render reads `render.yaml` and creates the `evallab-api` service automatically.
 3. Render will prompt for the four secret env vars. Paste:
-   - `DATABASE_URL` — the Neon string with the `postgresql+asyncpg://` scheme
-   - `GROQ_API_KEY` — your Groq key
-   - `EVALLAB_API_KEY` — generate a long random string (e.g. `openssl rand -hex 32`)
-   - `CORS_ORIGINS` — placeholder for now, e.g. `http://localhost:3030`. We'll add the Vercel URL in step 4.
+   - `DATABASE_URL`: the Neon string with the `postgresql+asyncpg://` scheme
+   - `GROQ_API_KEY`: your Groq key
+   - `EVALLAB_API_KEY`: a long random string (e.g. `openssl rand -hex 32`)
+   - `CORS_ORIGINS`: a placeholder for now, e.g. `http://localhost:3030`. The Vercel URL is added in step 4.
 4. Render builds, runs `alembic upgrade head`, then starts uvicorn. The lifespan hook auto-seeds the three demo datasets on first boot.
 
-The `healthCheckPath: /api/v1/health` line in `render.yaml` lets Render verify the deploy actually served a request before swapping in the new revision.
+The `healthCheckPath: /api/v1/health` line in `render.yaml` lets Render check that the new revision served a request before it switches traffic over.
 
-### 3. Frontend — Vercel
+### 3. Frontend on Vercel
 
 1. <https://vercel.com> → **New Project** → import the GitHub repo.
 2. Set the **Root Directory** to `apps/web`. Next.js is auto-detected; keep the default build/install commands.
 3. Add the two env vars:
-   - `NEXT_PUBLIC_API_BASE_URL` — your Render service URL (e.g. `https://evallab-api.onrender.com`)
-   - `NEXT_PUBLIC_API_KEY` — same value you gave Render's `EVALLAB_API_KEY`
+   - `NEXT_PUBLIC_API_BASE_URL`: your Render service URL (e.g. `https://evallab-api.onrender.com`)
+   - `NEXT_PUBLIC_API_KEY`: the same value you gave Render's `EVALLAB_API_KEY`
 4. Deploy. Vercel gives you a `*.vercel.app` URL.
 
 ### 4. Tie it back together
