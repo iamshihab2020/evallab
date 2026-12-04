@@ -332,9 +332,9 @@ class RunUsage(BaseModel):
 class RunManifest(BaseModel):
     """Everything that produced a run, plus the hash over it (PRD §D3).
 
-    The first nine fields are exactly what is hashed, in hash order. The two
-    `*_version` integers are display labels for the pinned ids above them and
-    are deliberately *not* part of the digest — the ids already identify them.
+    The first ten fields are exactly what is hashed, in hash order. The fields
+    after them are display labels and history for the pinned ids above, and are
+    deliberately *not* part of the digest — the ids already identify them.
     """
 
     config_hash: str
@@ -349,9 +349,19 @@ class RunManifest(BaseModel):
     judge_model: str
     judge_rubric_id: UUID | None
     test_set_id: UUID
+    # The frozen copy of the cases this run scored (migration 0013).
+    test_set_snapshot_id: UUID | None = None
 
     agent_version: int | None = None
     judge_rubric_version: int | None = None
+    # sha256 over the snapshot's case contents and domain context.
+    snapshot_content_hash: str | None = None
+    # True when the snapshot was rebuilt after the run from the cases as they
+    # stood then, so it may not be exactly what the run saw.
+    snapshot_backfilled: bool | None = None
+    # The run's nine-field hash from before the snapshot joined the hash, if it
+    # existed then. Kept because exports downloaded earlier quote it.
+    config_hash_v1: str | None = None
 
 
 class RunRead(BaseModel):

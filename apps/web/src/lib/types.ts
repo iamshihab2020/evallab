@@ -286,7 +286,7 @@ export type RunUsage = {
 export type RunManifest = {
   config_hash: string;
   config_hash_short: string;
-  // The nine hashed fields, in hash order.
+  // The ten hashed fields, in hash order.
   provider: string;
   model: string;
   temperature: number;
@@ -296,9 +296,17 @@ export type RunManifest = {
   judge_model: string;
   judge_rubric_id: string | null;
   test_set_id: string;
-  // Display labels for the pinned ids above; not part of the digest.
+  // The frozen copy of the cases this run scored.
+  test_set_snapshot_id: string | null;
+  // Display labels and history for the pinned ids above; not part of the digest.
   agent_version: number | null;
   judge_rubric_version: number | null;
+  // sha256 over the snapshot's case contents and domain context.
+  snapshot_content_hash: string | null;
+  // Rebuilt after the run from the cases as they stood then.
+  snapshot_backfilled: boolean | null;
+  // The nine-field hash from before cases joined the hash, if the run is that old.
+  config_hash_v1: string | null;
 };
 
 export type FailureCluster = {

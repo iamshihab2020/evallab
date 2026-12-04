@@ -45,3 +45,23 @@ def test_empty_category_and_missing_context_hash_alike() -> None:
     plain = snapshot_cases([_case(0, "a")])
     blank = [{**plain[0], "category": ""}]
     assert content_hash(plain, None) == content_hash(blank, "")
+
+
+def test_migration_0013_content_hash_matches_the_live_one() -> None:
+    """The backfill must hash cases exactly as new runs' snapshots are hashed."""
+    import ast
+    import pathlib
+
+    path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "alembic"
+        / "versions"
+        / "0013_frozen_cases.py"
+    )
+    module: dict[str, object] = {}
+    exec(compile(ast.parse(path.read_text(encoding="utf-8")), str(path), "exec"), module)
+    frozen = module["_content_hash"]
+    assert callable(frozen)
+    stored = snapshot_cases([_case(0, "a", "x"), _case(1, "ünïcode")])
+    for context in (None, "", "Support bot"):
+        assert frozen(stored, context) == content_hash(stored, context)

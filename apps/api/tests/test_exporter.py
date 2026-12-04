@@ -21,6 +21,7 @@ def _build_run(
     with_errors: bool = False,
     with_worst: bool = True,
     with_manifest: bool = True,
+    backfilled: bool = False,
 ) -> RunDetail:
     started = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
     completed = datetime(2026, 5, 1, 12, 3, 30, tzinfo=UTC)
@@ -104,9 +105,19 @@ def _build_run(
         judge_model="llama-3.3-70b-versatile",
         judge_rubric_id=judge_rubric_id,
         test_set_id=test_set_id,
+        test_set_snapshot_id=uuid4(),
     )
     manifest = (
-        build_manifest(config, agent_version=1, judge_rubric_version=1) if with_manifest else None
+        build_manifest(
+            config,
+            agent_version=1,
+            judge_rubric_version=1,
+            snapshot_content_hash="c" * 64,
+            snapshot_backfilled=backfilled,
+            config_hash_v1="1" * 64 if backfilled else None,
+        )
+        if with_manifest
+        else None
     )
 
     return RunDetail(
@@ -219,10 +230,19 @@ def test_export_includes_the_run_manifest() -> None:
         assert f"| {field} |" in md
 
 
-def test_export_manifest_states_the_dataset_caveat() -> None:
-    """The hash covers config, not cases. An export that implies otherwise is wrong."""
+def test_export_manifest_says_the_hash_covers_the_cases() -> None:
     md = export_run_md(_build_run())
-    assert "not dataset contents" in md
+    assert "same setup and same cases" in md
+    assert "test_set_snapshot_id" in md
+    assert "cases `cccccccccccc`" in md
+    assert "backfilled" not in md
+
+
+def test_export_flags_a_backfilled_snapshot_and_keeps_the_old_hash() -> None:
+    """A backfilled snapshot may not be what the run saw; the export must say so."""
+    md = export_run_md(_build_run(backfilled=True))
+    assert "**backfilled**" in md
+    assert "1" * 64 in md
 
 
 def test_export_omits_manifest_when_config_is_unrecoverable() -> None:

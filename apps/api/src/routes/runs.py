@@ -25,6 +25,7 @@ from src.models import (
     StudyRun,
     TestCase,
     TestSet,
+    TestSetSnapshot,
 )
 from src.schemas import (
     CaseResultRead,
@@ -52,6 +53,7 @@ from src.services.manifest import (
 )
 from src.services.runner import execute_imported, execute_rejudge, execute_run
 from src.services.significance import ALPHA, pass_flip_test
+from src.services.snapshots import get_or_create_snapshot
 from src.services.stats import PASS_SCORE, compute_stats
 
 router = APIRouter(
@@ -70,10 +72,16 @@ async def start_run(
     test_set = await db.get(TestSet, body.test_set_id)
     if test_set is None:
         raise HTTPException(404, "Test set not found")
-    case_count = await db.scalar(
-        select(func.count(TestCase.id)).where(TestCase.test_set_id == body.test_set_id),
+    cases = list(
+        (
+            await db.scalars(
+                select(TestCase)
+                .where(TestCase.test_set_id == body.test_set_id)
+                .order_by(TestCase.position),
+            )
+        ).all(),
     )
-    if not case_count:
+    if not cases:
         raise HTTPException(400, "This test set has no cases. Add at least one before running it.")
     agent = await db.get(Agent, body.agent_id)
     if agent is None:
@@ -126,6 +134,10 @@ async def start_run(
                 "No judge rubric found; run `alembic upgrade head` to seed version 1.",
             )
 
+    # Freeze the cases now. The runner scores this copy, so editing a case while
+    # the run is going (or before a retry) cannot change what it measures.
+    snapshot = await get_or_create_snapshot(db, test_set.id, cases, test_set.domain_context)
+
     # The manifest is computed here, not in the runner: it describes what was
     # *asked for*, and it must exist even if the run errors before its first case.
     config = RunConfig(
@@ -138,10 +150,12 @@ async def start_run(
         judge_model=body.judge_model,
         judge_rubric_id=rubric.id,
         test_set_id=body.test_set_id,
+        test_set_snapshot_id=snapshot.id,
     )
 
     run = Run(
         test_set_id=body.test_set_id,
+        test_set_snapshot_id=snapshot.id,
         agent_id=body.agent_id,
         agent_version_id=version.id,
         judge_model=body.judge_model,
@@ -173,6 +187,7 @@ async def start_run(
         errored_cases=run.errored_cases,
         error=run.error,
         origin="executed",
+        test_set_snapshot_id=run.test_set_snapshot_id,
     )
 
 
@@ -280,6 +295,7 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
     # The manifest needs the pinned version for model/temperature/max_tokens. If
     # that row is gone the honest answer is "unknown", not the agent's current
     # settings — those may have changed since the run.
+    snapshot = await db.get(TestSetSnapshot, run.test_set_snapshot_id)
     manifest = None
     if version is not None:
         manifest = build_manifest(
@@ -293,10 +309,14 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
                 judge_model=run.judge_model,
                 judge_rubric_id=run.judge_rubric_id,
                 test_set_id=run.test_set_id,
+                test_set_snapshot_id=run.test_set_snapshot_id,
             ),
             config_hash=run.config_hash,
             agent_version=version.version,
             judge_rubric_version=rubric.version if rubric else None,
+            snapshot_content_hash=snapshot.content_hash if snapshot else None,
+            snapshot_backfilled=snapshot.backfilled if snapshot else None,
+            config_hash_v1=run.config_hash_v1,
         )
 
     return RunDetail(
@@ -680,16 +700,19 @@ async def retry_run_cases(
     )
     errored = [cr for cr in results if cr.error is not None]
     have = {cr.test_case_id for cr in results}
-    # Cases that never got a result (the run was interrupted). Only cases that
-    # existed when the run started: later additions were never part of it.
-    case_rows = (
-        await db.execute(
-            select(TestCase.id, TestCase.created_at).where(
-                TestCase.test_set_id == run.test_set_id,
-            ),
-        )
-    ).all()
-    missing = {cid for cid, created in case_rows if cid not in have and created <= run.started_at}
+    # Cases that never got a result (the run was interrupted). Only cases in the
+    # run's snapshot that still exist: later additions were never part of it, and
+    # a deleted case cannot hold a result.
+    live_case_ids = set(
+        (
+            await db.scalars(
+                select(TestCase.id).where(TestCase.test_set_id == run.test_set_id),
+            )
+        ).all(),
+    )
+    snapshot = await db.get(TestSetSnapshot, run.test_set_snapshot_id)
+    pinned = {UUID(c["id"]) for c in snapshot.cases} if snapshot is not None else live_case_ids
+    missing = (pinned & live_case_ids) - have
     if run.origin == "imported":
         # An import can only score cases the file supplied outputs for.
         imported_case_ids = set(
@@ -802,6 +825,7 @@ async def rejudge_run(
         judge_model=body.judge_model,
         judge_rubric_id=rubric_id,
         test_set_id=source.test_set_id,
+        test_set_snapshot_id=source.test_set_snapshot_id,
     )
     run = Run(
         test_set_id=source.test_set_id,

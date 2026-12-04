@@ -1,19 +1,19 @@
 """Run manifest — the configuration that produced a run, plus one hash over it.
 
-PRD §D3. Every run records the nine-field tuple below and a sha256 over it, so
+PRD §D3. Every run records the ten-field tuple below and a sha256 over it, so
 "is a score from three weeks ago still comparable to today's?" is one string
-comparison instead of nine field comparisons.
+comparison instead of ten field comparisons.
 
-**What the hash does and does not promise.** Two runs with the same
-``config_hash`` were produced by the same configuration: same provider, model,
-sampling parameters, prompt snapshot (via ``agent_version_id``, which is
-immutable) and rubric text (via ``judge_rubric_id``, likewise immutable).
+**What the hash promises.** Two runs with the same ``config_hash`` were produced
+by the same configuration: same provider, model, sampling parameters, prompt
+snapshot (via ``agent_version_id``, which is immutable), rubric text (via
+``judge_rubric_id``, likewise immutable) and cases (via
+``test_set_snapshot_id``, a frozen copy of the cases and domain context).
 
-They did *not* necessarily run the same cases. ``test_set_id`` is in the tuple,
-but a test set's cases are still mutable — editing or adding a case changes what
-the run measured without changing the hash. Dataset versioning (F4, v2 Phase 4)
-closes that gap. Until it does, the hash answers *"same config?"*, not
-*"same experiment?"*, and it should be described that way.
+The tenth field was added by migration 0013, which re-hashed every run and kept
+the old nine-field digest in ``runs.config_hash_v1``. Runs that existed before it
+point at a *backfilled* snapshot: the cases as they stood on that day, which may
+differ from what the run saw if a case had been edited in between.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def agent_provider(agent: _AgentLike | None) -> str:
 
 @dataclass(frozen=True)
 class RunConfig:
-    """The nine fields of PRD §D3, in the order they are hashed.
+    """The ten hashed fields, in the order they are hashed.
 
     Declaration order *is* the hash order — ``compute_config_hash`` walks
     ``dataclasses.fields``. Reordering or renaming a field changes every hash,
@@ -68,6 +68,9 @@ class RunConfig:
     judge_model: str
     judge_rubric_id: UUID | None
     test_set_id: UUID
+    # Declared last so the first nine payload lines are unchanged from the
+    # nine-field hash (migration 0008).
+    test_set_snapshot_id: UUID | None
 
     def __post_init__(self) -> None:
         # Coerce to the declared types before anything hashes them. Python does
@@ -124,6 +127,9 @@ def build_manifest(
     config_hash: str | None = None,
     agent_version: int | None = None,
     judge_rubric_version: int | None = None,
+    snapshot_content_hash: str | None = None,
+    snapshot_backfilled: bool | None = None,
+    config_hash_v1: str | None = None,
 ) -> RunManifest:
     """Render a config as the API/export block.
 
@@ -145,8 +151,12 @@ def build_manifest(
         judge_model=config.judge_model,
         judge_rubric_id=config.judge_rubric_id,
         test_set_id=config.test_set_id,
+        test_set_snapshot_id=config.test_set_snapshot_id,
         agent_version=agent_version,
         judge_rubric_version=judge_rubric_version,
+        snapshot_content_hash=snapshot_content_hash,
+        snapshot_backfilled=snapshot_backfilled,
+        config_hash_v1=config_hash_v1,
     )
 
 
@@ -166,4 +176,5 @@ def config_from_manifest(manifest: RunManifest) -> RunConfig:
         judge_model=manifest.judge_model,
         judge_rubric_id=manifest.judge_rubric_id,
         test_set_id=manifest.test_set_id,
+        test_set_snapshot_id=manifest.test_set_snapshot_id,
     )

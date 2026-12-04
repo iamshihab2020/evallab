@@ -208,7 +208,21 @@ class _JudgeDb:
         self.run = run
         self.rows = rows
         self.results: list[dict[str, Any]] = []
-        self.snapshot = SimpleNamespace(domain_context="frozen context")
+        # The frozen copy holds the text as it was at import; the live rows in
+        # `rows` may have been edited since.
+        self.snapshot = SimpleNamespace(
+            domain_context="frozen context",
+            cases=[
+                {
+                    "id": str(case.id),
+                    "position": i,
+                    "input": f"frozen {case.input}",
+                    "expected_behavior": f"frozen {case.expected_behavior}",
+                    "category": None,
+                }
+                for i, (_, _, case) in enumerate(rows)
+            ],
+        )
 
     async def __aenter__(self) -> _JudgeDb:
         return self
@@ -290,8 +304,10 @@ async def test_execute_imported_judges_file_outputs_and_never_calls_an_agent() -
         await runner_mod.execute_imported(run.id, lambda: db)
 
     assert sorted(k["agent_output"] for k in seen) == ["output 0", "output 1", "output 2"]
-    # The judge sees the frozen domain context, not the editable live one.
+    # The judge sees the frozen case text and domain context, not the live ones.
     assert {k["domain_context"] for k in seen} == {"frozen context"}
+    assert sorted(k["input"] for k in seen) == ["frozen q0", "frozen q1", "frozen q2"]
+    assert all(k["expected_behavior"].startswith("frozen ") for k in seen)
     # One judge error does not fail the run.
     assert run.status == "completed"
     assert run.total_cases == 3
@@ -349,6 +365,15 @@ class _GuardDb:
     async def scalar(self, _stmt: Any) -> Any:
         return self.objects.get("scalar", self.count)
 
+    async def scalars(self, _stmt: Any) -> Any:
+        cases = [SimpleNamespace(id=uuid4(), position=0)] * self.count
+
+        class _R:
+            def all(self) -> list[Any]:
+                return cases
+
+        return _R()
+
 
 @pytest.mark.asyncio
 async def test_start_run_refuses_an_external_agent() -> None:
@@ -369,16 +394,23 @@ async def test_external_agent_prompt_cannot_be_edited() -> None:
 
 
 class _RetryDb:
-    """Enough of a session for retry_run_cases on an imported run."""
+    """Enough of a session for retry_run_cases, answering each query by its table."""
 
     def __init__(
-        self, run: Any, results: list[Any], case_rows: list[Any], imported: set[UUID]
+        self,
+        run: Any,
+        results: list[Any],
+        live_case_ids: set[UUID],
+        imported: set[UUID],
+        snapshot_case_ids: list[UUID],
     ) -> None:
         self.run = run
         self.results = results
-        self.case_rows = case_rows
+        self.live_case_ids = live_case_ids
         self.imported = imported
-        self.scalars_calls = 0
+        self.snapshot = SimpleNamespace(
+            cases=[{"id": str(cid), "position": i} for i, cid in enumerate(snapshot_case_ids)]
+        )
         self.deleted: list[Any] = []
 
     async def get(self, model: type, _key: Any) -> Any:
@@ -386,11 +418,17 @@ class _RetryDb:
             return self.run
         if model is models.JudgeRubric:
             return SimpleNamespace(version=1)
+        if model is models.TestSetSnapshot:
+            return self.snapshot
         return None
 
-    async def scalars(self, _stmt: Any) -> Any:
-        self.scalars_calls += 1
-        values = self.results if self.scalars_calls == 1 else list(self.imported)
+    async def scalars(self, stmt: Any) -> Any:
+        entity = stmt.column_descriptions[0]["entity"]
+        values: list[Any] = {
+            models.CaseResult: self.results,
+            models.TestCase: list(self.live_case_ids),
+            models.ImportedOutput: list(self.imported),
+        }[entity]
 
         class _R:
             def all(self) -> list[Any]:
@@ -401,14 +439,8 @@ class _RetryDb:
     async def scalar(self, _stmt: Any) -> Any:
         return None
 
-    async def execute(self, stmt: Any) -> Any:
-        rows = self.case_rows
-
-        class _Rows:
-            def all(self) -> list[Any]:
-                return rows
-
-        return _Rows()
+    async def execute(self, _stmt: Any) -> None:
+        return None  # the delete of cached compare insights
 
     async def delete(self, obj: Any) -> None:
         self.deleted.append(obj)
@@ -422,7 +454,7 @@ class _RetryDb:
 
 @pytest.mark.asyncio
 async def test_retry_of_an_imported_run_judges_again_and_never_calls_the_agent() -> None:
-    from datetime import UTC, datetime, timedelta
+    from datetime import UTC, datetime
 
     run = _imported_run()
     run.status = "completed"
@@ -432,19 +464,24 @@ async def test_retry_of_an_imported_run_judges_again_and_never_calls_the_agent()
     run.config_hash = "h"
     run.started_at = datetime.now(UTC)
     run.failure_clusters = None
-    errored_case, ok_case, missing_case = uuid4(), uuid4(), uuid4()
+    errored_case, ok_case, missing_case, added_later = uuid4(), uuid4(), uuid4(), uuid4()
     results = [
         SimpleNamespace(test_case_id=errored_case, error="judge hiccup", agent_output="x"),
         SimpleNamespace(test_case_id=ok_case, error=None, agent_output="y"),
     ]
-    earlier = run.started_at - timedelta(seconds=5)
-    case_rows = [(errored_case, earlier), (ok_case, earlier), (missing_case, earlier)]
-    db = _RetryDb(run, results, case_rows, {errored_case, ok_case, missing_case})
+    db = _RetryDb(
+        run,
+        results,
+        live_case_ids={errored_case, ok_case, missing_case, added_later},
+        imported={errored_case, ok_case, missing_case},
+        # The case added after the import is not in the snapshot.
+        snapshot_case_ids=[errored_case, ok_case, missing_case],
+    )
     background = BackgroundTasks()
 
     await retry_run_cases(run.id, background, db)  # type: ignore[arg-type]
 
     (task,) = background.tasks
-    assert task.func is runner_mod.execute_imported or task.func.__name__ == "execute_imported"
+    assert task.func.__name__ == "execute_imported"
     assert task.args[2] == {errored_case, missing_case}
     assert db.deleted == [results[0]]
