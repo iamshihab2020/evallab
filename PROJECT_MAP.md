@@ -58,6 +58,7 @@ evallab/
 │   │   │   │   ├── snapshots.py    # Frozen copies of a test set's cases
 │   │   │   │   ├── swap_verdict.py # Safe / not safe / not enough data
 │   │   │   │   ├── swap_report.py  # A swap's report: canonical JSON, hash, verify
+│   │   │   │   ├── slices.py       # A swap split by case category
 │   │   │   │   ├── planner.py      # Paired cases a tolerance needs
 │   │   │   │   ├── checks.py       # Judge-free checks on one output
 │   │   │   │   ├── drift.py        # How two runs' checks differ
@@ -153,7 +154,8 @@ evallab/
 - `swaps` — create, list, read and delete swaps. Creating one decides it once and
   stores the result with its `report_hash`; the runs it pins cannot be deleted or
   retried. `/{id}/export?format=json` sends the hashed bytes, `/{id}/verify`
-  rebuilds the result from stored scores and compares. `GET /plan` says, before
+  rebuilds the result from stored scores and compares. A swap's result also
+  splits its cases by category (`slices`). `GET /plan` says, before
   a swap, how many paired cases a tolerance needs, measuring the agreement from
   two runs when both are given.
 - `calibration` — set/delete a human score, `GET /runs/{id}/calibration` (κ + matrix).
@@ -195,6 +197,10 @@ evallab/
 - **`swap_report.py`** — Builds a swap's result from stored data (every case's
   scores, the pinned runs and snapshot), hashes its canonical JSON, and verifies
   a stored report by rebuilding it.
+- **`slices.py`** — Splits a swap's paired cases by their frozen category
+  ("Billing" and "billing" are one): counts, pass-rate difference and, from 10
+  cases, an interval made like the swap's. Stored in the result; no verdict per
+  category.
 - **`planner.py`** — How many paired cases a tolerance needs for an equally good
   candidate to come out safe 8 times in 10, and the smallest tolerance a number
   of cases can confirm. Matches the verdict's own rules (its minimum case count
@@ -247,9 +253,11 @@ test set's output schema).
   `featured-comparison.tsx`, `tour.tsx`, and
   **`landing/sign-test-demo.tsx`** (the interactive sign test on the home page).
   Swaps use `swap-verdict.tsx` (badge, sentence, interval bar),
-  `swap-report.tsx` (flip list, hash, download and verify) and
+  `swap-report.tsx` (hash, download and verify), `swap-slices.tsx` ("Where it
+  changed": the categories and the flipped cases, with failure themes) and
   `swap-planner.tsx` (the case planner on the form and its note on the report).
   Compare shows `drift-table.tsx` (behaviour drift between the two runs).
+  `case-compare-dialog.tsx` is the side-by-side case view both use.
 - **Design tokens** live in `app/globals.css`: colours for both themes, the
   `--better` / `--worse` pair every delta reads, and the `.eyebrow`,
   `.font-display`, `.fade-up` and `.skeleton` utilities. Fonts (IBM Plex Sans,

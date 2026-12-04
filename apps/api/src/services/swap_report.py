@@ -6,8 +6,8 @@ A swap's ``result`` is a pure function of stored data:
 - the frozen snapshot of the cases,
 - the runs' fixed settings (agent version, judge, rubric),
 - ``tolerance_pp`` and ``alpha``,
-- the statistics code, named by ``method.version``, and the case planner
-  (services/planner.py).
+- the statistics code, named by ``method.version``, the case planner
+  (services/planner.py) and the split by category (services/slices.py).
 
 No clock, model call or live test case is read, so the server can rebuild the
 result at any time and compare it with the stored one (``verify``).
@@ -43,9 +43,10 @@ from src.schemas import (
     SwapPlan,
     SwapResult,
     SwapSignTest,
+    SwapSlice,
     SwapVerification,
 )
-from src.services import planner
+from src.services import planner, slices
 from src.services.manifest import agent_provider
 from src.services.stats import PASS_SCORE
 from src.services.swap_verdict import METHOD_VERSION, MIN_PAIRED_CASES, decide
@@ -149,6 +150,14 @@ def case_rows(
 def paired(rows: Iterable[SwapCase]) -> list[tuple[bool, bool]]:
     """(baseline passed, candidate passed) for every case scored on both sides."""
     return [_PAIR[r.outcome] for r in rows if r.outcome in _PAIR]
+
+
+def slice_rows(
+    rows: Iterable[SwapCase], names: dict[str, str | None], *, alpha: float
+) -> list[SwapSlice]:
+    """The paired cases split by their frozen category."""
+    pairs = [(names.get(str(r.case_id)), *_PAIR[r.outcome]) for r in rows if r.outcome in _PAIR]
+    return [SwapSlice(**asdict(s)) for s in slices.slices(pairs, alpha=alpha)]
 
 
 async def load_rows(
@@ -268,6 +277,7 @@ async def build_result(
     positions = (
         {UUID(c["id"]): c["position"] for c in snapshot.cases} if snapshot is not None else {}
     )
+    names = slices.case_slices(snapshot.cases) if snapshot is not None else {}
     rows = await load_rows(db, baseline, candidate, positions)
     pairs = paired(rows)
     v = decide(pairs, tolerance_pp=tolerance_pp, alpha=alpha)
@@ -310,6 +320,7 @@ async def build_result(
         settings_changed=changed,
         cases=rows,
         planner=None if plan is None else plan_schema(plan, "measured"),
+        slices=slice_rows(rows, names, alpha=alpha),
     )
     normalized: dict[str, Any] = normalize(result.model_dump(mode="json"))
     return normalized
@@ -319,8 +330,9 @@ async def build_result(
 
 
 def flip_cases(result: dict[str, Any], snapshot: TestSetSnapshot | None) -> list[SwapFlipCase]:
-    """Cases that flipped, failures first, each with its frozen input."""
+    """Cases that flipped, failures first, each with its frozen input and slice."""
     frozen = {c["id"]: c for c in snapshot.cases} if snapshot is not None else {}
+    names = slices.case_slices(snapshot.cases) if snapshot is not None else {}
     out: list[SwapFlipCase] = []
     for outcome in ("to_fail", "to_pass"):
         for row in result.get("cases", []):
@@ -336,6 +348,7 @@ def flip_cases(result: dict[str, Any], snapshot: TestSetSnapshot | None) -> list
                     candidate_score=row["candidate_score"],
                     input=case.get("input"),
                     category=case.get("category"),
+                    slice=names.get(row["case_id"]),
                 )
             )
     return out

@@ -268,6 +268,24 @@ class SwapPlan(BaseModel):
     smallest_tolerance_high_pp: float | None
 
 
+class SwapSlice(BaseModel):
+    """One category's share of a swap (services/slices.py). Never a verdict."""
+
+    # The category as first spelled in the snapshot; None for no category.
+    name: str | None
+    paired_cases: int
+    to_fail: int
+    to_pass: int
+    baseline_pass_rate: float
+    candidate_pass_rate: float
+    difference_pp: float
+    # At the swap's level; None when the slice is too small to judge.
+    ci_low_pp: float | None
+    ci_high_pp: float | None
+    zero_count_guard: bool
+    too_small: bool
+
+
 class SwapResult(BaseModel):
     """Computed once when the swap is created; never recomputed on read.
 
@@ -307,6 +325,9 @@ class SwapResult(BaseModel):
     cases: list[SwapCase]
     # How small a tolerance these cases could confirm; None with no paired case.
     planner: SwapPlan | None = None
+    # The paired cases split by category, largest drop first; None on a swap
+    # made before slices existed.
+    slices: list[SwapSlice] | None = None
 
 
 class SwapFlipCase(BaseModel):
@@ -319,6 +340,8 @@ class SwapFlipCase(BaseModel):
     candidate_score: int | None
     input: str | None
     category: str | None
+    # The slice the case is counted in (services/slices.py); None for no category.
+    slice: str | None = None
 
 
 class SwapVerification(BaseModel):
