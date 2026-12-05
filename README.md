@@ -435,6 +435,16 @@ The [technical report](docs/report/report.pdf) reads every number from `docs/rep
 typst compile docs/report/report.typ
 ```
 
+### The command-line tool
+
+`apps/cli` holds `evallab`, a small client that runs a whole model swap from a terminal or a script: it uploads a file with both models' outputs, waits for the judge and exits 0 (safe), 1 (not safe), 3 (not enough data), 4 (error) or 5 (verdict withheld until the judge is checked against human labels). From the repository root:
+
+```bash
+uv run --directory apps/cli evallab swap path/to/outputs.jsonl --tolerance 5
+```
+
+It reads `EVALLAB_URL`, `EVALLAB_API_KEY` and `EVALLAB_WEB_URL`. Usage, the file format and the exit codes are in [apps/cli/README.md](apps/cli/README.md).
+
 ### Quick env-var reference
 
 | Var                        | Where | Required  | Notes                                                      |
