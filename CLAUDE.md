@@ -94,6 +94,7 @@ EvalLab/
 ├── README.md         # public walkthrough
 ├── apps/
 │   ├── api/          # FastAPI + SQLAlchemy + Alembic + Groq client
+│   ├── cli/          # `evallab` command-line client (httpx only)
 │   └── web/          # Next.js 16 + shadcn/ui
 └── .github/
     ├── SPEC.md       # authoritative build plan
