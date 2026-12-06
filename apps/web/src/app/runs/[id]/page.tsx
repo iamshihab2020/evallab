@@ -27,7 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Download } from "lucide-react";
+import { Download, Eye } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
 import { CutOffBadge } from "@/components/cut-off-badge";
@@ -683,6 +683,9 @@ function CompletedView({ data }: { data: RunDetail }) {
 
       <section className="space-y-3">
         <p className="eyebrow">All results ({data.case_results.length})</p>
+        <p className="text-xs text-muted-foreground">
+          Click a case to read the full answer and the judge&apos;s reasoning.
+        </p>
         <AllResultsTable
           caseResults={data.case_results}
           maxTokens={maxTokens}
@@ -1141,6 +1144,9 @@ function AllResultsTable({
             <TableHead>Input</TableHead>
             <TableHead className="text-right">Score</TableHead>
             <TableHead className="text-right">Latency</TableHead>
+            <TableHead className="w-0">
+              <span className="sr-only">Open</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -1155,17 +1161,7 @@ function AllResultsTable({
               }}
             >
               <TableCell className="max-w-md">
-                {/* The row is clickable for the mouse; this button is the
-                    keyboard and screen-reader way into the same dialog. */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    returnFocus.current = e.currentTarget;
-                    setOpen(c);
-                  }}
-                  className="w-full max-w-md truncate text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
+                <span className="block w-full max-w-md truncate">
                   {c.error ? (
                     <span className="italic text-destructive">
                       {summarizeError(c.error).headline}
@@ -1175,7 +1171,7 @@ function AllResultsTable({
                   ) : (
                     "—"
                   )}
-                </button>
+                </span>
               </TableCell>
               <TableCell className="text-right">
                 <span className="inline-flex items-center gap-1.5">
@@ -1191,6 +1187,27 @@ function AllResultsTable({
               </TableCell>
               <TableCell className="text-right tabular-nums">
                 {c.agent_latency_ms ? `${c.agent_latency_ms}ms` : "—"}
+              </TableCell>
+              <TableCell className="text-right">
+                {/* The row opens the dialog for the mouse; this button
+                    shows that it can, and is the keyboard way in. */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={
+                    c.agent_prompt_sent
+                      ? `View case: ${extractUserFromPrompt(c.agent_prompt_sent).slice(0, 80)}`
+                      : "View case"
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    returnFocus.current = e.currentTarget;
+                    setOpen(c);
+                  }}
+                >
+                  <Eye aria-hidden className="h-3.5 w-3.5" />
+                  View
+                </Button>
               </TableCell>
             </TableRow>
           ))}
