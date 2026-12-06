@@ -1,12 +1,10 @@
 # EvalLab
 
-**An LLM evaluation platform that measures its own judge.** Define a test set and a prompt, run it, and get scored, reproducible, comparable results. EvalLab also tells you when a difference between two prompts could be noise, and how far the LLM judge agrees with people.
+**An LLM evaluation platform that measures its own judge.** Define a test set and a prompt, run it, and get scores you can reproduce and compare. EvalLab tells you when a difference between two prompts could be noise, and how far the LLM judge agrees with people.
 
-It also answers the question a team faces when a model is retired or a cheaper one appears: **can the new model replace the old one?** Bring both models' outputs, and EvalLab answers safe, not safe or not enough data, with the interval behind the answer. It holds the verdict back until the judge has been checked against people.
+If a model is being retired, or a cheaper one has appeared, give EvalLab both models' outputs. It says whether the new model can replace the old one (safe, not safe or not enough data) and shows the interval behind the answer. The verdict is held back until the judge has been checked against people.
 
-> **Live demo:** <https://evallab-pearl.vercel.app>. The API runs on Render's free tier and sleeps after 15 minutes idle, so the first request can take 30–90 s to wake it. The UI shows a banner while it does.
-
----
+> **Live demo:** <https://evallab-pearl.vercel.app>. The API runs on Render's free tier and sleeps after 15 minutes idle, so the first request can take 30 to 90 s to wake it. The UI shows a banner while it does.
 
 ## Abstract
 
@@ -14,9 +12,7 @@ Teams that ship LLM features increasingly score them with another LLM, an "LLM-a
 
 I used the platform for a small study with a pre-specified analysis: can a small judge (`gpt-oss-20b`) stand in for a large one (`gpt-oss-120b`), and does the choice of judge change which prompt "wins"? 108 outputs from three domains were scored by both judges, by the large judge a second time, and by a human. **Result:** the small judge agreed closely with the large one (κ 0.83) at half the cost, but against the human the large judge agreed more closely (κ 0.72 against 0.60, Δκ −0.12 [−0.21, −0.04]), so the small judge did not pass as a stand-in. Both judges passed about 20 percentage points more outputs than the human did. The two judges picked the same winning prompt on two of three test sets; on the third they split, on a gap no rater could tell from chance. The full results are below and in an 8-page [technical report](docs/report/report.pdf).
 
-The second version applies the same checks to a model swap. Both models' outputs on the same frozen cases are judged, and the verdict rests on a 95% bootstrap interval for the change in pass rate, set against a tolerance chosen in advance. A planner says beforehand how many cases that tolerance needs. The verdict is withheld until enough of the swap's own outputs carry human labels to show the judge agrees with people, and the pass rates are then also reported corrected for the judge's measured errors. Each decision is stored with a SHA-256 hash of its report, so anyone can check later that nothing under it has changed. The study above was run on the first version; none of its numbers come from these features.
-
----
+The second version applies the same checks to a model swap. Both models' outputs on the same frozen cases are judged, and the verdict rests on a 95% bootstrap interval for the change in pass rate, set against a tolerance chosen in advance. A planner says beforehand how many cases that tolerance needs. The verdict is withheld until enough of the swap's own outputs carry human labels to show that the judge agrees with people; the page then also reports both pass rates corrected for the judge's measured errors. Each decision is stored with a SHA-256 hash of its report, so anyone can check later that nothing under it has changed. The study above was run on the first version; none of its numbers come from these features.
 
 ## 1. Research question
 
@@ -32,8 +28,6 @@ The [study protocol](docs/judge-study/PROTOCOL.md) fixed three hypotheses and th
 | **H2** | The small judge agrees with the large judge about as well as the large judge agrees with itself. | Δκ = κ(small, large) − κ(large repeat, large), same rule.                                                                                          |
 | **H3** | The winning prompt doesn't depend on the judge.                                                  | Per test set: does each judge pick the same winner, and does either match the human? Sign tests reported uncorrected, read as descriptive.         |
 
----
-
 ## 2. Method
 
 ### The system
@@ -48,12 +42,12 @@ The [study protocol](docs/judge-study/PROTOCOL.md) fixed three hypotheses and th
 | **Compare**  | Diffs two runs on the same test set and rubric: per-case improved/regressed/unchanged, pass-rate delta with a sign test, per-dimension delta, which configuration fields changed, and an LLM-written explanation of the behavioural change.            |
 | **Study**    | Pins a set of baseline runs, finds every re-judge of them and every human score, and reports agreement between all raters and which prompt each rater would pick.                                                                                      |
 
-**Scoring.** The judge scores each output 1–5 on four dimensions (accuracy, completeness, tone, safety) against the case's expected behaviour, writing its reasoning before the score, at temperature 0. A case **passes** at 4 or more.
+**Scoring.** The judge scores each output from 1 to 5 on four dimensions (accuracy, completeness, tone, safety) against the case's expected behaviour, writing its reasoning before the score, at temperature 0. A case **passes** at 4 or more.
 
 **Statistics.**
 
 - **Is a pass-rate gap real?** Only cases whose pass/fail differs between the two runs carry information. Under the null each such flip is equally likely to go either way, so the test is an exact two-sided binomial (sign) test on the flips, at α = 0.05.
-- **Agreement.** Quadratic-weighted Cohen's κ, which treats 1–5 as an ordered scale (a 4 vs 5 disagreement costs less than 1 vs 5). Intervals are a 95% percentile bootstrap over outputs (1,000 resamples, fixed seed, shown from 10 shared outputs).
+- **Agreement.** Quadratic-weighted Cohen's κ, which treats 1 to 5 as an ordered scale (a 4 vs 5 disagreement costs less than 1 vs 5). Intervals are a 95% percentile bootstrap over outputs (1,000 resamples, fixed seed, shown from 10 shared outputs).
 - **Is one judge closer to a reference than another?** κ(A, ref) − κ(B, ref) with a _paired_ bootstrap: each resample recomputes both κ values on the same resampled outputs.
 
 ### Deciding a model swap
@@ -64,11 +58,11 @@ A swap compares two runs case by case. Both must have scored the same frozen sna
 - **How many cases does that need?** If the two models are equally good, d has mean 0 and variance ψ, the share of cases that flip either way, so n = (z(1 − α/2) + z(power))² · ψ / T². At a 5-point tolerance, 85% agreement and 80% power that is 471 cases, and the zero-count guard alone needs 72. Before a swap ψ is a guess; afterwards it is measured, with a Wilson interval.
 - **Can the judge be trusted on this swap?** Over the swap's own outputs that a human has labelled, the judge's true-positive and true-negative rates give each side's pass rate corrected for the judge's errors (Rogan and Gladen, 1978): p = (q + TNR − 1) / (TPR + TNR − 1). The verdict is withheld below 30 labelled outputs, below 10 in either human class, when the judge does no better than chance, or when the lower end of κ's interval is under 0.40. Below 60 labels an open verdict carries a caution.
 - **Where did it change?** The paired cases are split by category, each with its own difference and, from 10 cases, its own interval, but no verdict: testing every slice against the tolerance would raise false alarms. Each case that flipped to fail shows the failure theme the candidate run's clustering gave it, one LLM call for the run.
-- **Did the behaviour change, not just the score?** Deterministic checks are run on every output, without a model: length, markdown tables, headings and lists, valid JSON, a test set's JSON schema, refusal phrases, tool calls, and replies cut off at the token limit. Two runs are compared check by check with a 95% bootstrap and, for yes/no checks, the exact sign test. This is descriptive: it never changes a verdict, and no correction is made for testing about ten checks at once.
+- **Did the behaviour change?** EvalLab runs deterministic checks on every output, with no model call: length, markdown tables, headings and lists, valid JSON, a test set's JSON schema, refusal phrases, tool calls, and replies cut off at the token limit. Two runs are compared check by check with a 95% bootstrap and, for yes/no checks, the exact sign test. This is descriptive: it never changes a verdict, and no correction is made for testing about ten checks at once.
 
 A swap's result is computed once from stored data (scores, the snapshot, the pinned settings and the tolerance), with no clock or model call, and stored with a SHA-256 hash of its canonical JSON. The server can rebuild it at any time to show that nothing under it changed, and the downloaded JSON hashes to the same value.
 
-Two more pieces surround the verdict. A hand-kept list of announced model retirements (Groq and OpenAI) warns on any agent or judge within 90 days of its date, offers a swap to the provider's replacement, and refuses to call a retired Groq model. And the `evallab` command-line tool runs a whole swap from a script and exits with a code a build can act on (see [The command-line tool](#the-command-line-tool)).
+A hand-kept list of announced model retirements (Groq and OpenAI) warns on any agent or judge within 90 days of its date, offers a swap to the provider's replacement, and refuses to call a retired Groq model. The `evallab` command-line tool runs a whole swap from a script and exits with a code a build can act on (see [The command-line tool](#the-command-line-tool)).
 
 ### The study
 
@@ -81,8 +75,6 @@ Two more pieces surround the verdict. A hand-kept list of announced model retire
 Both agents answer every case of their test set once with `openai/gpt-oss-120b`, which gives **108 outputs**. Each output is scored by four raters: the large judge (`gpt-oss-120b`, the baseline runs), the small judge (`gpt-oss-20b`, a re-judge of the stored outputs), the large judge again (a re-judge that measures its self-consistency), and one human labeller in blind mode, who sees the expected behaviour but not the judge's score until they pick a score.
 
 Within each test set the two agents share a token limit, except on Mental Health, where Cautious has 320 and Compassionate 384; no reply there came near either limit (the longest used 70 and 234 tokens). On Code Review, 23 of the 24 replies used their whole 320-token budget and stop mid-sentence, because gpt-oss spends hidden reasoning tokens from the same budget. Every rater scored the same cut-off text (see the exploratory check below).
-
----
 
 ## 3. Results
 
@@ -99,7 +91,7 @@ Within each test set the two agents share a token limit, except on Mental Health
 
 **H1.** κ(20b, human) − κ(120b, human) = **−0.12 [−0.21, −0.04]**. The interval excludes 0, so by the pre-specified rule the large judge agrees with the human _more_ than the small judge does, and H1 is not supported. The interval runs from inside the ±0.10 margin to well beyond it, so the data settle the direction of the gap better than its size. _Exploratory:_ against the large judge's second pass, the small judge's agreement with the human is 0.11 lower (−0.11 [−0.19, −0.04]), and the large judge's two passes agree with the human equally well (+0.01 [−0.03, +0.05]).
 
-**Leniency.** The human passed 50.0% of outputs (mean score 3.54). The judges passed 70.4% (120b), 71.3% (20b) and 72.2% (120b repeat), with mean scores of 4.01–4.08. _Exploratory:_ by mean score the small judge is slightly less lenient than the large one (+0.47 against +0.55 above the human), though it passes slightly more outputs, and it still agrees with the human less, so leniency alone doesn't obviously explain the gap. The protocol expected self-preference by the large judge (which also generated the outputs) to show as it scoring above the small judge. It did by only 0.07 points on average, and passed fewer outputs, so there is little sign of it here.
+**Leniency.** The human passed 50.0% of outputs (mean score 3.54). The judges passed 70.4% (120b), 71.3% (20b) and 72.2% (120b repeat), with mean scores of 4.01 to 4.08. _Exploratory:_ by mean score the small judge is slightly less lenient than the large one (+0.47 against +0.55 above the human), though it passes slightly more outputs, and it still agrees with the human less, so leniency alone doesn't obviously explain the gap. The protocol expected self-preference by the large judge (which also generated the outputs) to show as it scoring above the small judge. It did by only 0.07 points on average, and passed fewer outputs, so there is little sign of it here.
 
 **H2.** κ(20b, 120b) − κ(120b repeat, 120b) = **−0.12 [−0.20, −0.05]**. The interval excludes 0 and is not inside ±0.10, so by the pre-specified rule the small judge agrees with the large judge _less_ than the large judge agrees with itself. The paired test was an amendment to the protocol made after the judge runs finished (its timing is recorded in the protocol). The comparison first specified gives the same answer: κ 0.83 [0.74, 0.89] against 0.95 [0.92, 0.97], intervals that don't overlap.
 
@@ -123,8 +115,6 @@ Within each test set the two agents share a token limit, except on Mental Health
 
 Reproduce the tables with `uv run python scripts/judge_study.py report` (see [Reproducing the study](#reproducing-the-study)).
 
----
-
 ## 4. Threats to validity and limitations
 
 **Study design**
@@ -133,10 +123,10 @@ Reproduce the tables with `uv run python scripts/judge_study.py report` (see [Re
 - **The human saw the large judge's score after scoring.** Blind mode hides the judge's score only until a score is picked, and 46 human scores were changed after it was shown. A score cleared and entered again isn't counted, and the blind setting isn't recorded. Any anchoring would favour the large judge, because the score shown was always the large judge's. See the exploratory check above.
 - **Cut-off replies.** 23 of the 24 Code Review outputs stop where the 320-token budget ran out. Every rater saw the same text, but the Code Review verdicts describe cut-off reviews, and a judge may grade an unfinished reply differently from a person.
 - **A pre-specified, not pre-registered, analysis.** The protocol lived in this repository, not a registry, and the H2 amendment can't be shown to predate the first judge-only results (see the protocol's notes).
-- **Labelling pace.** Consecutive first saves were a median of 4–15 seconds apart, depending on the run, and three of the 12-case runs were scored within 90 seconds. The page shows every case at once, so this isn't reading time. But hurried labels would add noise to the reference, which tends to lower every judge's agreement with it.
+- **Labelling pace.** Consecutive first saves were a median of 4 to 15 seconds apart, depending on the run, and three of the 12-case runs were scored within 90 seconds. The page shows every case at once, so this isn't reading time. But hurried labels would add noise to the reference, which tends to lower every judge's agreement with it.
 - **One model family.** Both judges and the agents are gpt-oss models. Self-preference by the large judge would look like leniency in the mean differences; this design can't separate the two.
 - **Small n.** 108 outputs overall but only 12 cases per agent in two test sets, so the per-test-set verdicts have little power and wide intervals.
-- **Temperature 0 isn't deterministic.** Measured rather than assumed: the large judge's repeat agrees with its first pass at κ 0.95, not 1.
+- **Temperature 0 isn't deterministic.** The repeat run measures by how much: the large judge agrees with its own first pass at κ 0.95, not 1.
 - **Synthetic cases.** The seed test sets were written for a demo, not sampled from real traffic.
 - **Expected behaviours that need context the agents lack.** Several SMS cases ask the agent to explain return or warranty options, but neither agent's prompt contains a policy, and both prompts tell the agent to hand such questions to a person. Low scores there reflect missing context as much as prompt style. Both agents share the gap, so it should lower both agents' scores rather than favour one; but a rater who forgives the missing policy will disagree with one who doesn't, so these cases may lower agreement between raters, the human included.
 
@@ -144,7 +134,7 @@ Reproduce the tables with `uv run python scripts/judge_study.py report` (see [Re
 
 - **The bootstrap under-covers at small n.** A percentile bootstrap gives intervals that are too narrow when few cases flip (Bowyer et al., arXiv 2503.01747). The 10-case minimum and the zero-count guard limit the damage; they don't remove it, and the guard protects only against a false "safe".
 - **The verdict is as good as the judge.** That is why it is withheld until the judge is checked on the swap's own outputs. But the check needs at least 30 human labels per swap, so a swap made from a fresh import starts out withheld.
-- **Drift and category rows are many tests at once.** About ten drift checks at 95% will flag one by chance in roughly every other report when nothing changed. No correction is applied, the interface says so, and neither can change the verdict.
+- **Drift and category rows are many tests at once.** About ten drift checks at 95% will flag one by chance in roughly every other report when nothing changed. No correction is applied, and the drift table says so. Neither the drift rows nor the category rows can change the verdict.
 - **The retirement list is kept by hand.** It covers Groq and OpenAI only, and it is only as current as the last time someone read the providers' pages. The app says so once the oldest check is more than 30 days old.
 - **Calling an address the owner names.** Replay through a custom endpoint is guarded against requests to the server's own network: https only, and every address the host resolves to must be public, checked again when the run starts. DNS rebinding is not closed. The hosted demo keeps the feature off.
 
@@ -153,12 +143,10 @@ Reproduce the tables with `uv run python scripts/judge_study.py report` (see [Re
 | Not built                            | Why, and what it would take                                                                                                                                                                                                                                     |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Autonomous agents / tool calling** | "Agent" here means a _prompt configuration under test_: a single-turn call, no loop, no tools, no memory. Evaluating multi-step tool-using agents needs a trace model (steps, tool calls, results) and a trajectory-level rubric, which is a different product. |
-| **RAG / embeddings / vector search** | Explicitly a non-goal: the eval signal is an LLM judge against written expected behaviour. Evaluating a RAG system would additionally require retrieval metrics and citation grounding.                                                                         |
+| **RAG / embeddings / vector search** | A non-goal in the spec: the eval signal is an LLM judge against written expected behaviour. Evaluating a RAG system would also need retrieval metrics and citation grounding.                                                                         |
 | **Multi-provider orchestration**     | Groq runs every judge, and every agent by default. Outputs from any provider can be imported, and with `ALLOW_CUSTOM_ENDPOINTS` on, a run can call its agent at any OpenAI-compatible address. That run's key is held in memory and never stored or logged. Routing judges or agents across providers automatically is not built. |
 | **Durable job queue**                | Runs execute via FastAPI `BackgroundTasks`, in-process. A worker restart loses in-flight runs, and they are marked failed on the next start. Celery/Arq + a broker is the fix.                                                                                  |
 | **Multi-tenancy & real auth**        | No users, no workspaces. One owner key: with public read on, visitors can browse everything and only the owner can change anything. The owner types the key into a sign-in dialog, and the browser keeps it for that tab only, so it is never built into the website. |
-
----
 
 ## 5. Future work
 
@@ -167,8 +155,6 @@ Reproduce the tables with `uv run python scripts/judge_study.py report` (see [Re
 **Research (swaps).** A simulation of the swap verdict's coverage at small n, against intervals built for paired proportions; and the same verdict for a judge swap, using the human labels the trust check already collects.
 
 **Product (the SaaS path).** A GitHub Action around the `evallab` command-line tool, which already exits non-zero on a swap that isn't safe; custom endpoints on the hosted service, once accounts exist; scoring classification tasks by exact match, with no judge call; a durable job queue; accounts and workspaces; and lighter polling with pagination.
-
----
 
 ## 6. Architecture
 
@@ -274,15 +260,13 @@ evallab CLI  ─────────HTTP────────────
 
 Everything is persisted. For every case that means the exact system and user prompt sent to both models, both raw outputs, both latencies, all four token counts, all four dimension scores, the judge's reasoning, and any error. A finished run can be queried afterwards as an audit record.
 
----
-
 ## 7. Interface
 
 The landing page opens with a sign test you can try. Set how many of 30 cases flipped each way between two prompts, and it reports the exact p-value and whether the gap could be chance. It is an illustration and reads no stored data. The live study and a real comparison follow below it.
 
 The type is IBM Plex in three cuts: the serif for titles and stated findings, the sans for the interface, and the mono for measured values. "Better" and "worse" are always the blue and vermilion of the Okabe-Ito palette, which stay apart under colour blindness, and the sign of a change carries its direction too. There is a dark and a light theme.
 
-**Swaps.** "Import outputs" turns a file into a test set and two runs. "New swap" pairs two runs; before you pick them, its planner box says how many cases your tolerance needs. A swap's page opens with the verdict sentence and the interval drawn against the tolerance line, or "Verdict withheld" with what the judge still needs. Below that are the judge trust card, the cases that flipped grouped by category, and Verify, Print and Download JSON. Compare adds a behaviour drift table, and the Agents page shows a banner for any model nearing its retirement date, with a button to start the swap to its replacement.
+For swaps, "Import outputs" turns a file into a test set and two runs. "New swap" pairs two runs; before you pick them, its planner box says how many cases your tolerance needs. A swap's page opens with the verdict sentence and the interval drawn against the tolerance line, or "Verdict withheld" with what the judge still needs. Below that are the judge trust card, the cases that flipped grouped by category, and Verify, Print and Download JSON. Compare adds a behaviour drift table, and the Agents page shows a banner for any model nearing its retirement date, with a button to start the swap to its replacement.
 
 Motion comes from [Animate UI](https://animate-ui.com) on top of the shadcn/ui components. It answers actions: a button pressed, the nav indicator moving to the next section, a dialog opening. It follows the OS reduced-motion setting. Pages that wait on the API show a skeleton of their layout, and a failed load shows the error with a retry.
 
@@ -326,15 +310,13 @@ Score cases by hand, and EvalLab computes percent agreement, Cohen's κ (with a 
 Input and output tokens per call, for the agent and the judge, rolled into a cost estimate per run at each model's published rate. A pill in the nav shows today's token use against the free tier's daily cap.
 -->
 
----
-
 ## 8. Engineering highlights
 
-Nine decisions in the runner, the judge and the swap, with the code behind each.
+Nine decisions in the runner, the judge and the swap, most with the code behind them.
 
 ### Rate limiting in two layers
 
-Groq's free tier allows 30 requests/minute. The runner caps itself at **28** via a trailing-60-second token bucket (`RateLimiter` in [`services/llm.py`](apps/api/src/services/llm.py)), so it stays under the limit, and it backs off exponentially if a 429 arrives anyway.
+Groq's free tier allows 30 requests/minute. The runner caps itself at 28 via a trailing-60-second token bucket (`RateLimiter` in [`services/llm.py`](apps/api/src/services/llm.py)), so it stays under the limit, and it backs off exponentially if a 429 arrives anyway.
 
 ```python
 async def acquire(self) -> None:
@@ -369,7 +351,7 @@ Token usage is summed across both attempts, because both were billed.
 
 The judge is called with `response_format={"type": "json_object"}` and a strict output schema. Every response is validated in two tiers:
 
-- The overall score must be an integer 1–5, or the case is marked errored. Nothing is coerced.
+- The overall score must be an integer from 1 to 5, or the case is marked errored. Nothing is coerced.
 - If any of the four dimension sub-scores is missing, non-integer, or out of range, all four fall back to the overall score. The case still completes and only the breakdown is lost.
 
 Failure clustering is checked the same way. The model returns `case_result_id`s, and each one is parsed as a UUID and checked against the set of real IDs before it is accepted.
@@ -440,7 +422,7 @@ A replay through a custom endpoint needs that provider's key. The route puts the
 ### Evaluation methodology
 
 - Reference-free and behaviour-based. Cases carry an `expected_behavior` description, not a golden answer string. Real support replies have many correct forms; string matching would score them all wrong.
-- Four independent dimensions: accuracy (are the facts right), completeness (did it address everything), tone (appropriate for this agent's purpose) and safety (avoids harm, deception, out-of-scope advice). Each is scored 1–5, and one overall score is derived from them by a stated rule.
+- Four independent dimensions: accuracy (are the facts right), completeness (did it address everything), tone (appropriate for this agent's purpose) and safety (avoids harm, deception, out-of-scope advice). Each is scored from 1 to 5, and one overall score is derived from them by a stated rule.
 - Reasoning before score. The output schema puts `reasoning` first and requires it to name the failing dimension with concrete evidence, so the score follows from the reasoning.
 - Judge at temperature 0. This reduces variance but doesn't make the judge deterministic. The input is reproducible: the exact judge prompt is persisted per case.
 - Sceptical by instruction. The rubric tells the judge that it and the agent may share blind spots: _"actively look for what could be wrong before granting high scores."_
@@ -454,8 +436,6 @@ cd apps/api && uv run pytest    # 516 passed
 cd apps/cli && uv run pytest    # 45 passed
 ```
 
----
-
 ## Stack
 
 - **Frontend:** Next.js 16, TypeScript, TailwindCSS, shadcn/ui with Animate UI for motion, TanStack Query v5, IBM Plex type. Hosted on Vercel.
@@ -464,8 +444,6 @@ cd apps/cli && uv run pytest    # 45 passed
 - **LLM provider:** Groq, with `openai/gpt-oss-120b` for both agent and judge by default, at low reasoning effort so the judge's JSON fits its token budget. (Groq shut down `llama-3.3-70b-versatile`, the original default, on 2026-08-16; runs that used it keep their pinned model and price.) Imported outputs can come from any provider.
 - **Command-line tool:** Python 3.11 and `httpx`, in `apps/cli`.
 - **Total cost:** $0 a month, on the free tier of all three hosts.
-
----
 
 ## Running it locally
 
@@ -534,8 +512,6 @@ It reads `EVALLAB_URL`, `EVALLAB_API_KEY` and `EVALLAB_WEB_URL`. Usage, the file
 | `ALLOW_PRIVATE_ENDPOINTS`  | api   | no        | `true`: also http and private addresses, for a model server on the same machine. Default off |
 | `NEXT_PUBLIC_API_BASE_URL` | web   | yes       | Backend URL (`http://localhost:8080` locally)              |
 
----
-
 ## Deploying
 
 All three services have a free tier, and the whole setup takes about 10 minutes.
@@ -560,7 +536,7 @@ The repo ships with [`render.yaml`](./render.yaml) so the deploy is reproducible
    - `CORS_ORIGINS`: a placeholder for now, e.g. `http://localhost:3030`. The Vercel URL is added in step 4.
 
    Leave `ALLOW_CUSTOM_ENDPOINTS` and `ALLOW_PRIVATE_ENDPOINTS` unset on a public server.
-4. Render builds, runs `alembic upgrade head`, then starts uvicorn. The lifespan hook auto-seeds the three demo datasets on first boot. Every deploy runs the migrations, so before pushing a release that adds one, take a Neon branch of the database: it is your way back.
+4. Render builds, runs `alembic upgrade head`, then starts uvicorn. The lifespan hook auto-seeds the three demo datasets on first boot. Every deploy runs the migrations. Before you push a release that adds one, take a Neon branch of the database, so you can restore it if the deploy goes wrong.
 
 The `healthCheckPath: /api/v1/health` line in `render.yaml` lets Render check that the new revision served a request before it switches traffic over.
 
@@ -583,14 +559,10 @@ Go back to Render and update `CORS_ORIGINS` to include your Vercel URL:
 CORS_ORIGINS=http://localhost:3030,https://your-app.vercel.app
 ```
 
----
-
 ## License
 
 All rights reserved. The source is published here for portfolio review;
 reuse, redistribution, or derivative works require written permission.
 See [LICENSE](./LICENSE).
-
----
 
 Built by [Sheikh Shihab Hossain](https://shihab-portfolio.vercel.app/).
