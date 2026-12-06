@@ -1,4 +1,8 @@
-"""Groq client wrapper: token-bucket rate limiter + retry on transient failures."""
+"""LLM client wrapper: token-bucket rate limiter + retry on transient failures.
+
+Calls go to Groq unless an ``Endpoint`` is given (services/endpoints.py): then
+to that OpenAI-compatible address, under its own limiter, with redirects off.
+"""
 
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ from openai import (
 )
 
 from ..config import settings
+from .endpoints import Endpoint
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +68,22 @@ RETRYABLE: tuple[type[Exception], ...] = (
 
 _rate_limiter = RateLimiter(rpm=28)
 
+# One limiter per custom address and key, so a run on another provider never
+# spends Groq's 28 a minute, and two keys on one address do not share a budget.
+# Keyed by fingerprint: the dict holds no key.
+_endpoint_limiters: dict[str, RateLimiter] = {}
+
+
+def limiter_for(endpoint: Endpoint | None) -> RateLimiter:
+    """The limiter a call to ``endpoint`` waits on; Groq's when there is none."""
+    if endpoint is None:
+        return _rate_limiter
+    limiter = _endpoint_limiters.setdefault(endpoint.fingerprint, RateLimiter(endpoint.rpm))
+    # The latest run's setting wins: the owner may have lowered it after a 429.
+    limiter.rpm = endpoint.rpm
+    return limiter
+
+
 # The longest wait a server's Retry-After hint can impose on one retry.
 MAX_RETRY_AFTER_S = 60.0
 
@@ -82,6 +103,26 @@ def _retry_after(err: Exception) -> float | None:
 
 
 _client: AsyncOpenAI | None = None
+
+
+def _endpoint_http_client() -> httpx.AsyncClient:
+    # Redirects off: a public address that redirects to a private one would
+    # otherwise walk straight past the address check.
+    return httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=False)
+
+
+def _endpoint_client(endpoint: Endpoint) -> AsyncOpenAI:
+    """A client for one call to a custom address, closed by the caller.
+
+    Not cached: a cached client would keep the key after its run ended.
+    """
+    return AsyncOpenAI(
+        api_key=endpoint.api_key,
+        base_url=endpoint.base_url,
+        timeout=_TIMEOUT,
+        max_retries=0,
+        http_client=_endpoint_http_client(),
+    )
 
 
 def _get_client() -> AsyncOpenAI:
@@ -139,20 +180,22 @@ async def call_llm(
     temperature: float = 0.7,
     max_tokens: int = 512,
     response_format: dict[str, Any] | None = None,
+    endpoint: Endpoint | None = None,
 ) -> tuple[str, int, Usage]:
-    """Rate-limited Groq chat-completion.
+    """Rate-limited chat-completion, on Groq or at ``endpoint``.
 
     Returns ``(content, latency_ms, usage)`` where ``usage`` is
     ``{"prompt_tokens": int, "completion_tokens": int}``.
     """
-    client = _get_client()
+    limiter = limiter_for(endpoint)
 
     last_err: Exception | None = None
     for attempt in range(MAX_ATTEMPTS):
         # Acquired per attempt, not once per call: a retry is another request on
         # the wire, and the limiter is the only thing keeping us under 30 RPM.
-        await _rate_limiter.acquire()
+        await limiter.acquire()
         start = time.monotonic()
+        client = _get_client() if endpoint is None else _endpoint_client(endpoint)
         try:
             kwargs: dict[str, Any] = {
                 "model": model,
@@ -165,7 +208,9 @@ async def call_llm(
             }
             if response_format is not None:
                 kwargs["response_format"] = response_format
-            if model in REASONING_MODELS:
+            # A Groq parameter. Another server may not know it, or may read it
+            # differently for a model that shares the name.
+            if endpoint is None and model in REASONING_MODELS:
                 kwargs["reasoning_effort"] = REASONING_EFFORT
             resp = await client.chat.completions.create(**kwargs)
             latency_ms = int((time.monotonic() - start) * 1000)
@@ -207,7 +252,10 @@ async def call_llm(
                 type(e).__name__,
                 backoff,
             )
-            await asyncio.sleep(backoff)
+        finally:
+            if endpoint is not None:
+                await client.close()
+        await asyncio.sleep(backoff)
 
     raise RuntimeError(f"call_llm failed after {MAX_ATTEMPTS} attempts: {last_err}")
 

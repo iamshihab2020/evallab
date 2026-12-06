@@ -6,7 +6,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import {
+  EndpointFields,
+  emptyEndpoint,
+  endpointInput,
+  type EndpointDraft,
+} from "@/components/endpoint-fields";
 import { PageHeader } from "@/components/page-header";
+import { SegmentedControl } from "@/components/segmented-control";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -25,6 +32,7 @@ import type {
   RunStartInput,
   TestSet,
 } from "@/lib/types";
+import { useAccess } from "@/lib/use-access";
 
 export default function NewRunPage() {
   const router = useRouter();
@@ -43,6 +51,12 @@ export default function NewRunPage() {
   const [agentId, setAgentId] = useState<string | undefined>();
   const [agentVersionId, setAgentVersionId] = useState<string | undefined>();
   const [judgeModel, setJudgeModel] = useState(JUDGE_MODELS[0]);
+  const { customEndpoints, privateEndpoints } = useAccess();
+  const [where, setWhere] = useState<"groq" | "endpoint">("groq");
+  // The key stays in this state: never in storage or the URL.
+  const [endpoint, setEndpoint] = useState<EndpointDraft | null>(null);
+  const viaEndpoint = customEndpoints && where === "endpoint";
+  const draft = endpoint ?? emptyEndpoint(privateEndpoints);
 
   const versions = useQuery({
     queryKey: ["agents", agentId, "versions"],
@@ -64,8 +78,17 @@ export default function NewRunPage() {
   const selectedTestSet = testSets.data?.find((t) => t.id === testSetId);
   const selectedAgent = agents.data?.find((a) => a.id === agentId);
   const caseCount = selectedTestSet?.case_count ?? 0;
+  // Both calls share Groq's 28 a minute, unless the agent is called elsewhere:
+  // then each side waits on its own limit, and the slower one sets the pace.
+  const agentRpm = Math.max(1, Number(draft.rpm) || 60);
   const estimatedSeconds =
-    caseCount > 0 ? Math.ceil((caseCount * 2 * 60) / 28) : 0;
+    caseCount === 0
+      ? 0
+      : viaEndpoint
+        ? Math.ceil(
+            Math.max((caseCount * 60) / 28, (caseCount * 60) / agentRpm),
+          )
+        : Math.ceil((caseCount * 2 * 60) / 28);
   const estimatedMinutes = Math.floor(estimatedSeconds / 60);
   const estimatedRem = estimatedSeconds % 60;
   const eta =
@@ -147,14 +170,18 @@ export default function NewRunPage() {
                   <SelectValue placeholder="Pick an agent" />
                 </SelectTrigger>
                 <SelectContent>
-                  {(agents.data ?? []).map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.name}{" "}
-                      <span className="text-muted-foreground ml-1">
-                        — {a.model}
-                      </span>
-                    </SelectItem>
-                  ))}
+                  {/* Labels for imported outputs cannot be called, so they
+                      cannot be run. */}
+                  {(agents.data ?? [])
+                    .filter((a) => a.kind !== "external")
+                    .map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}{" "}
+                        <span className="text-muted-foreground ml-1">
+                          — {a.model}
+                        </span>
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
               {agentId && (versions.data?.length ?? 0) > 1 && (
@@ -217,6 +244,37 @@ export default function NewRunPage() {
                 Scores agent responses 1–5 against the expected behavior.
               </p>
             </div>
+
+            {customEndpoints && (
+              <div className="space-y-3 border-t border-border pt-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Label>Call the agent on</Label>
+                  <SegmentedControl
+                    label="Where to call the agent"
+                    value={where}
+                    onChange={setWhere}
+                    options={[
+                      { value: "groq", label: "Groq" },
+                      { value: "endpoint", label: "OpenAI-compatible" },
+                    ]}
+                  />
+                </div>
+                {viaEndpoint ? (
+                  <EndpointFields
+                    idPrefix="run-endpoint"
+                    value={draft}
+                    onChange={setEndpoint}
+                    privateOk={privateEndpoints}
+                  />
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Or call the agent&apos;s model at another OpenAI-compatible
+                    address, such as a provider or a local Ollama server. The
+                    judge stays on Groq.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {emptyTestSet && (
@@ -237,14 +295,24 @@ export default function NewRunPage() {
               size="lg"
               loading={mutation.isPending}
               disabled={!canSubmit}
-              onClick={() =>
+              onClick={() => {
+                let body = null;
+                if (viaEndpoint) {
+                  const parsed = endpointInput(draft);
+                  if (typeof parsed === "string") {
+                    toast.error(parsed);
+                    return;
+                  }
+                  body = parsed;
+                }
                 mutation.mutate({
                   test_set_id: testSetId!,
                   agent_id: agentId!,
                   agent_version_id: agentVersionId ?? null,
                   judge_model: judgeModel,
-                })
-              }
+                  endpoint: body,
+                });
+              }}
             >
               Start run
             </Button>
@@ -272,6 +340,11 @@ export default function NewRunPage() {
               value={selectedAgent?.model ?? "—"}
               mono
             />
+            <PreviewRow
+              label="Called on"
+              value={viaEndpoint ? hostOf(draft.base_url) : "Groq"}
+              mono
+            />
             <PreviewRow label="Judge" value={judgeModel} mono />
             <div className="border-t border-border pt-4">
               <PreviewRow label="Est. time" value={eta} mono highlight />
@@ -279,13 +352,22 @@ export default function NewRunPage() {
           </div>
 
           <p className="text-xs text-muted-foreground leading-relaxed px-1">
-            Each case = 1 agent call + 1 judge call. Throttled to 28 RPM to stay
-            under Groq&apos;s free-tier ceiling.
+            {viaEndpoint
+              ? `Each case = 1 agent call at the endpoint, up to ${agentRpm} a minute, + 1 judge call on Groq, throttled to 28 RPM.`
+              : "Each case = 1 agent call + 1 judge call. Throttled to 28 RPM to stay under Groq's free-tier ceiling."}
           </p>
         </aside>
       </div>
     </div>
   );
+}
+
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host || "—";
+  } catch {
+    return "—";
+  }
 }
 
 function PreviewRow({

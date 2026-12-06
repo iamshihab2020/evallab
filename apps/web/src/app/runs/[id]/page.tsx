@@ -36,6 +36,8 @@ import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
 import { DetailSkeleton } from "@/components/skeleton";
 import { PassRate } from "@/components/pass-rate";
+import { ReplayDialog } from "@/components/replay-dialog";
+import { RunRetirementNotes } from "@/components/retirement-notice";
 import { RejudgeDialog, RetryCasesButton } from "@/components/run-actions";
 import { RunStatusBadge } from "@/components/run-label";
 import { api } from "@/lib/api";
@@ -108,6 +110,7 @@ export default function RunDetailPage() {
         action={
           <div className="flex flex-wrap items-center gap-2">
             <RetryCasesButton run={data} />
+            <ReplayDialog run={data} />
             <RejudgeDialog run={data} />
             {data.status === "completed" && (
               <Button asChild variant="outline">
@@ -138,6 +141,7 @@ export default function RunDetailPage() {
       />
 
       <div className="space-y-8">
+        <RunRetirementNotes run={data} />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs fade-up">
           <MetaItem
             label="Test set"
@@ -160,12 +164,30 @@ export default function RunDetailPage() {
                 >
                   {data.agent_name}
                 </Link>
-                {data.agent_version != null && (
+                {data.agent_version != null && data.origin !== "imported" && (
                   <Badge
                     variant="secondary"
                     className="font-mono text-[10px] px-1.5 py-0"
                   >
                     v{data.agent_version}
+                  </Badge>
+                )}
+                {data.origin === "imported" && (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] px-1.5 py-0"
+                    title="These outputs were imported from a file. The model was not called here; only the judge ran."
+                  >
+                    imported
+                  </Badge>
+                )}
+                {data.agent_endpoint && (
+                  <Badge
+                    variant="outline"
+                    className="font-mono text-[10px] px-1.5 py-0 max-w-full truncate"
+                    title={`The agent was called at ${data.agent_endpoint}, not on Groq. The key was used for the run only.`}
+                  >
+                    via {endpointHost(data.agent_endpoint)}
                   </Badge>
                 )}
               </span>
@@ -341,7 +363,8 @@ function RunningView({ data }: { data: RunDetail }) {
 
   // Estimate remaining time at 28 RPM. A normal run makes 2 calls per case
   // (agent, then judge); a re-judge reuses stored outputs and only judges.
-  const callsPerCase = data.source_run_id ? 1 : 2;
+  // An imported run only judges as well: its outputs came from a file.
+  const callsPerCase = data.source_run_id || data.origin === "imported" ? 1 : 2;
   const remaining = Math.max(0, total - done);
   const remainingSec = Math.ceil((remaining * callsPerCase * 60) / 28);
   const remainingTxt =
@@ -535,9 +558,18 @@ function CompletedView({ data }: { data: RunDetail }) {
                   <span
                     title={`${s.tokens_total.toLocaleString()} tok (${s.tokens_in.toLocaleString()} in · ${s.tokens_out.toLocaleString()} out)`}
                   >
-                    {s.estimated_cost_usd > 0
-                      ? `~$${s.estimated_cost_usd.toFixed(4)}`
-                      : `${formatCompact(s.tokens_total)} tok`}
+                    {s.has_unpriced_calls ? (
+                      <>
+                        unknown{" "}
+                        <span className="text-xs text-muted-foreground">
+                          · {formatCompact(s.tokens_total)} tok
+                        </span>
+                      </>
+                    ) : s.estimated_cost_usd > 0 ? (
+                      `~$${s.estimated_cost_usd.toFixed(4)}`
+                    ) : (
+                      `${formatCompact(s.tokens_total)} tok`
+                    )}
                   </span>
                 }
                 mono
@@ -817,7 +849,7 @@ function ErrorGroup({
 }
 
 /**
- * The nine fields that make up `config_hash` (PRD D3), collapsed by default.
+ * The ten fields that make up `config_hash` (PRD D3), collapsed by default.
  *
  * Rendered as the raw field names rather than prettified labels on purpose: these
  * are the exact keys that go into the digest, and someone comparing two runs is
@@ -848,6 +880,15 @@ function RunConfiguration({ manifest }: { manifest: RunManifest }) {
           : undefined,
     },
     { field: "test_set_id", value: manifest.test_set_id },
+    {
+      field: "test_set_snapshot_id",
+      value: manifest.test_set_snapshot_id ?? "—",
+      note: manifest.snapshot_content_hash
+        ? `cases ${manifest.snapshot_content_hash.slice(0, 12)}${
+            manifest.snapshot_backfilled ? ", backfilled" : ""
+          }`
+        : undefined,
+    },
   ];
 
   return (
@@ -863,15 +904,21 @@ function RunConfiguration({ manifest }: { manifest: RunManifest }) {
         </CollapsibleTrigger>
         <CollapsibleContent className="px-4 pb-4 space-y-3">
           <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
-            These nine fields are hashed into{" "}
+            These ten fields are hashed into{" "}
             <span className="font-mono text-foreground">
               {manifest.config_hash_short}
             </span>
-            . Two runs are directly comparable when this hash differs only in
-            the dimension under test. It covers configuration, not dataset
-            contents — test-set cases are still editable, so a matching hash
-            means <em>same setup</em>, not <em>same cases</em>.
+            . The last one is a frozen copy of the cases, so a matching hash
+            means <em>same setup and same cases</em>. Two runs are directly
+            comparable when this hash differs only in the dimension under test.
           </p>
+          {manifest.snapshot_backfilled && (
+            <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
+              This run is older than case pinning. Its copy of the cases was
+              rebuilt later from the cases as they stood then, so if one was
+              edited in between, the run saw a different version.
+            </p>
+          )}
           <dl className="divide-y divide-border/60 border-y border-border/60">
             {rows.map((r) => (
               <div
@@ -895,6 +942,12 @@ function RunConfiguration({ manifest }: { manifest: RunManifest }) {
           <p className="font-mono text-[10px] text-muted-foreground break-all">
             {manifest.config_hash}
           </p>
+          {manifest.config_hash_v1 && (
+            <p className="font-mono text-[10px] text-muted-foreground break-all">
+              <span className="font-sans">Earlier nine-field hash: </span>
+              {manifest.config_hash_v1}
+            </p>
+          )}
         </CollapsibleContent>
       </Collapsible>
     </section>
@@ -1269,6 +1322,15 @@ function AllResultsTable({
 function extractUserFromPrompt(prompt: string): string {
   const idx = prompt.indexOf("USER:\n");
   return idx >= 0 ? prompt.slice(idx + 6) : prompt;
+}
+
+/** "localhost:11434" from "http://localhost:11434/v1". */
+function endpointHost(address: string): string {
+  try {
+    return new URL(address).host;
+  } catch {
+    return address;
+  }
 }
 
 function formatCompact(n: number): string {

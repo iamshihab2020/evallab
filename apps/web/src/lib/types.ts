@@ -32,6 +32,8 @@ export type TestSet = {
   name: string;
   description: string | null;
   domain_context: string | null;
+  // A JSON schema every output is checked against; a small subset of keywords.
+  output_schema: Record<string, unknown> | null;
   case_count: number;
   created_at: string;
   updated_at: string;
@@ -58,10 +60,16 @@ export type Agent = {
   model: string;
   temperature: number;
   max_tokens: number;
+  // "prompt": EvalLab can call it. "external": a label for imported outputs,
+  // never called; its prompt is "" and its temperature and max tokens are 0.
+  kind: AgentKind;
+  provider: string | null;
   created_at: string;
   updated_at: string;
   current_version: number;
 };
+
+export type AgentKind = "prompt" | "external";
 
 export type AgentVersion = {
   id: string;
@@ -89,6 +97,230 @@ export type AgentUpdateInput = Partial<AgentCreateInput>;
 export type CSVUploadResult = {
   created: number;
   errors: { row: number; message: string }[];
+};
+
+// --- Import of two models' outputs ---
+
+export type ImportResult = {
+  created: boolean;
+  // For JSONL `row` is the line number; for CSV it counts the header as row 1.
+  errors: { row: number; message: string }[];
+  cases: number;
+  test_set_id: string | null;
+  test_set_snapshot_id: string | null;
+  baseline_run_id: string | null;
+  candidate_run_id: string | null;
+};
+
+// --- Swaps (schemas.py: Swap*) ---
+
+export type SwapVerdict = "safe" | "not_safe" | "not_enough_data";
+
+export type SwapResult = {
+  verdict: SwapVerdict;
+  reason:
+    | "lower_bound_above_tolerance"
+    | "upper_bound_below_tolerance"
+    | "interval_crosses_tolerance"
+    | "too_few_cases";
+  paired_cases: number;
+  excluded_errored: number;
+  unpaired: number;
+  baseline_pass_rate: number;
+  candidate_pass_rate: number;
+  // Percentage points, candidate minus baseline. Negative is a drop.
+  difference_pp: number;
+  ci_low_pp: number | null;
+  ci_high_pp: number | null;
+  ci_level: number;
+  method: {
+    name: "percentile_bootstrap";
+    resamples: number;
+    seed: number;
+    unit: "case";
+    zero_count_guard: boolean;
+    version: number;
+  };
+  flips: { to_pass: number; to_fail: number };
+  sign_test: { p_value: number; reading: PassFlipTest["verdict"] };
+  warnings: string[];
+  pinned: SwapPinned;
+  // Agent settings besides the model that differ; null when unknown.
+  settings_changed: ("system_prompt" | "temperature" | "max_tokens")[] | null;
+  cases: SwapCase[];
+  // How small a tolerance these cases could confirm; null with no paired case.
+  planner: SwapPlan | null;
+  // The paired cases split by category (slices.py); null on a swap made
+  // before slices existed. Optional for the same reason.
+  slices?: SwapSlice[] | null;
+};
+
+/** One category's share of a swap. Never a verdict of its own. */
+export type SwapSlice = {
+  // The category as first spelled in the frozen cases; null for no category.
+  name: string | null;
+  paired_cases: number;
+  to_fail: number;
+  to_pass: number;
+  baseline_pass_rate: number;
+  candidate_pass_rate: number;
+  difference_pp: number;
+  // At the swap's level; null when the slice is too small to judge.
+  ci_low_pp: number | null;
+  ci_high_pp: number | null;
+  zero_count_guard: boolean;
+  too_small: boolean;
+};
+
+/**
+ * How many paired cases a tolerance needs (planner.py). From GET /swaps/plan
+ * before a swap, and stored in a swap's result with a measured agreement.
+ */
+export type SwapPlan = {
+  tolerance_pp: number;
+  alpha: number;
+  power: number;
+  // Share of paired cases where both models passed or both failed.
+  agreement: number;
+  agreement_source: "assumed" | "measured";
+  // Interval at level 1 - alpha; null when the agreement was assumed.
+  agreement_low: number | null;
+  agreement_high: number | null;
+  cases_needed: number;
+  cases_needed_low: number | null;
+  cases_needed_high: number | null;
+  cases: number | null;
+  enough: boolean | null;
+  // Smallest tolerance, in points, the cases could reliably show as safe.
+  smallest_tolerance_pp: number | null;
+  smallest_tolerance_low_pp: number | null;
+  smallest_tolerance_high_pp: number | null;
+};
+
+export type SwapPinnedRun = {
+  run_id: string;
+  config_hash: string;
+  origin: RunOrigin;
+  provider: string;
+  model: string | null;
+};
+
+/** What the result was computed from, fixed when the swap was made. */
+export type SwapPinned = {
+  baseline: SwapPinnedRun;
+  candidate: SwapPinnedRun;
+  snapshot_id: string;
+  snapshot_content_hash: string;
+  snapshot_backfilled: boolean;
+  judge_model: string;
+  judge_rubric_version: number | null;
+  tolerance_pp: number;
+  alpha: number;
+};
+
+export type SwapCaseOutcome =
+  "both_pass" | "both_fail" | "to_fail" | "to_pass" | "excluded" | "unpaired";
+
+export type SwapCase = {
+  position: number | null;
+  case_id: string;
+  baseline_score: number | null;
+  candidate_score: number | null;
+  outcome: SwapCaseOutcome;
+};
+
+export type SwapFlipCase = {
+  position: number | null;
+  case_id: string;
+  outcome: "to_fail" | "to_pass";
+  baseline_score: number | null;
+  candidate_score: number | null;
+  input: string | null;
+  category: string | null;
+  // The slice it is counted in; null for no category.
+  slice?: string | null;
+};
+
+/** A value with its interval; null where it cannot be computed. */
+export type TrustInterval = {
+  value: number | null;
+  low: number | null;
+  high: number | null;
+};
+
+/**
+ * The judge measured against human labels on a swap's own outputs
+ * (judge_trust.py). Read live; never part of the hashed report.
+ */
+export type SwapJudgeTrust = {
+  paired_cases: number;
+  labelled: number;
+  labelled_baseline: number;
+  labelled_candidate: number;
+  human_pass: number;
+  human_fail: number;
+  // Weighted kappa over 1-5; TPR and TNR as fractions.
+  kappa: TrustInterval;
+  tpr: TrustInterval;
+  tnr: TrustInterval;
+  baseline_judge_pass_rate: number;
+  candidate_judge_pass_rate: number;
+  // Fractions, corrected for the judge's errors.
+  baseline_corrected: TrustInterval;
+  candidate_corrected: TrustInterval;
+  corrected_difference_pp: TrustInterval;
+  undefined_share: number | null;
+  // "withheld" is how the verdict is shown, not a verdict.
+  gate: "open" | "withheld";
+  gate_reasons: string[];
+  caution: string | null;
+  level: number;
+  resamples: number;
+  seed: number;
+  thresholds: {
+    min_labels: number;
+    min_per_class: number;
+    caution_below: number;
+    kappa_floor: number;
+  };
+};
+
+export type SwapVerification = {
+  status: "matches" | "differs" | "method_changed";
+  matches: boolean;
+  stored_hash: string | null;
+  recomputed_hash: string;
+  stored_method_version: number;
+  current_method_version: number;
+  changed: string[];
+  changed_cases: number[];
+};
+
+export type SwapRunSummary = {
+  id: string;
+  agent_name: string;
+  agent_version: number | null;
+  origin: RunOrigin;
+  judge_model: string;
+  test_set_id: string;
+  test_set_name: string;
+  config_hash: string;
+};
+
+export type Swap = {
+  id: string;
+  name: string;
+  baseline_run_id: string;
+  candidate_run_id: string;
+  tolerance_pp: number;
+  alpha: number;
+  result: SwapResult;
+  report_hash: string | null;
+  created_at: string;
+  baseline: SwapRunSummary | null;
+  candidate: SwapRunSummary | null;
+  // Filled on a single swap only, not in the list.
+  flip_cases: SwapFlipCase[];
 };
 
 // --- Seed ---
@@ -134,7 +366,16 @@ export type Run = {
   error: string | null;
   // Set on a re-judged run: the run whose stored agent outputs it scored.
   source_run_id: string | null;
+  // Where the outputs came from: the agent was called here, another run's
+  // outputs were scored again, or they were imported from a file.
+  origin: RunOrigin;
+  test_set_snapshot_id: string | null;
+  // The OpenAI-compatible address the agent was called at, when not Groq.
+  // Never the key, which was held for the run only.
+  agent_endpoint: string | null;
 };
+
+export type RunOrigin = "executed" | "rejudged" | "imported";
 
 /**
  * The runs-list row, field for field as schemas.py:RunListItem. Not `Run & {}`:
@@ -159,6 +400,8 @@ export type RunListItem = {
   errored_cases: number;
   pass_rate: number | null;
   source_run_id: string | null;
+  origin: RunOrigin;
+  agent_endpoint: string | null;
 };
 
 export type HumanScore = {
@@ -190,8 +433,54 @@ export type CaseResult = {
   dim_tone: number | null;
   dim_safety: number | null;
   error: string | null;
+  // Values measured without a model (checks.py); null on older rows.
+  checks: Record<string, unknown> | null;
   created_at: string;
   human_score: HumanScore | null;
+};
+
+// --- Behaviour drift (schemas.py: DriftReport, DriftRow) ---
+
+export type DriftCheck =
+  | "chars"
+  | "words"
+  | "tokens"
+  | "has_table"
+  | "has_heading"
+  | "has_list"
+  | "has_code_block"
+  | "json_valid"
+  | "schema_valid"
+  | "refusal"
+  | "tool_call"
+  | "cut_off"
+  | "tool_call_changed";
+
+export type DriftRow = {
+  check: DriftCheck;
+  // number: a mean in characters, words or tokens. rate: a percentage.
+  kind: "number" | "rate";
+  baseline: number;
+  candidate: number;
+  // Candidate minus baseline: points for rates, units for numbers.
+  difference: number;
+  ci_low: number | null;
+  ci_high: number | null;
+  flagged: boolean;
+  n: number;
+  case_ids_changed: string[];
+};
+
+export type DriftReport = {
+  baseline_run_id: string;
+  candidate_run_id: string;
+  paired_cases: number;
+  checks_version: number;
+  has_schema: boolean;
+  level: number;
+  resamples: number;
+  seed: number;
+  rows: DriftRow[];
 };
 
 export type CalibrationItem = {
@@ -244,7 +533,10 @@ export type RunStats = {
   tokens_in: number;
   tokens_out: number;
   tokens_total: number;
+  /** The priced calls only. Unknown in total when has_unpriced_calls is set. */
   estimated_cost_usd: number;
+  /** Some calls went to a model or address with no known rate. */
+  has_unpriced_calls: boolean;
 };
 
 export type RunUsage = {
@@ -260,7 +552,7 @@ export type RunUsage = {
 export type RunManifest = {
   config_hash: string;
   config_hash_short: string;
-  // The nine hashed fields, in hash order.
+  // The ten hashed fields, in hash order.
   provider: string;
   model: string;
   temperature: number;
@@ -270,9 +562,17 @@ export type RunManifest = {
   judge_model: string;
   judge_rubric_id: string | null;
   test_set_id: string;
-  // Display labels for the pinned ids above; not part of the digest.
+  // The frozen copy of the cases this run scored.
+  test_set_snapshot_id: string | null;
+  // Display labels and history for the pinned ids above; not part of the digest.
   agent_version: number | null;
   judge_rubric_version: number | null;
+  // sha256 over the snapshot's case contents and domain context.
+  snapshot_content_hash: string | null;
+  // Rebuilt after the run from the cases as they stood then.
+  snapshot_backfilled: boolean | null;
+  // The nine-field hash from before cases joined the hash, if the run is that old.
+  config_hash_v1: string | null;
 };
 
 export type FailureCluster = {
@@ -291,6 +591,8 @@ export type RunDetail = Run & {
   case_results: CaseResult[];
   stats: RunStats | null;
   failure_clusters: FailureCluster[] | null;
+  // The run's agent or judge model, where either is on the retirement list.
+  retirements: RunRetirement[];
 };
 
 export type CompareInsight = {
@@ -306,6 +608,28 @@ export type RunStartInput = {
   judge_model?: string;
   /** Defaults to the latest rubric. Pin it to reproduce an older run. */
   judge_rubric_id?: string | null;
+  /** Call the agent here instead of on Groq. */
+  endpoint?: EndpointInput | null;
+};
+
+/**
+ * An OpenAI-compatible address and its key, for one run. The key is sent once
+ * and kept in component state only: never stored here or on the server.
+ */
+export type EndpointInput = {
+  base_url: string;
+  api_key: string;
+  rpm: number;
+};
+
+/** An imported run's inputs through a candidate model (POST /runs/{id}/replay). */
+export type RunReplayInput = {
+  name?: string | null;
+  system_prompt: string;
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  endpoint: EndpointInput | null;
 };
 
 export type JudgeRubric = {
@@ -458,4 +782,59 @@ export type StudyDetail = {
     verdicts: StudyTestSetVerdict[];
   };
   human_scores_edited: number;
+};
+
+// --- Model retirements (GET /api/v1/retirements) ---
+
+/** One model's shutdown, as its provider's deprecation page states it. */
+export type RetirementEntry = {
+  provider: string;
+  model: string;
+  /** YYYY-MM-DD, a UTC date. */
+  retires_on: string;
+  replacement: string | null;
+  source_url: string;
+  /** When a person last read the source page. YYYY-MM-DD. */
+  checked_on: string;
+  note: string | null;
+};
+
+export type RetirementNotice = RetirementEntry & {
+  /** retires_on minus today, in UTC days: 0 on the date, negative after. */
+  days_left: number;
+  /** From the shutdown date on. */
+  retired: boolean;
+};
+
+/** "name": the agent names no provider, so only the model string matched. */
+export type RetirementMatchedOn = "provider" | "name";
+
+export type RetirementAgentRef = {
+  id: string;
+  name: string;
+  matched_on: RetirementMatchedOn;
+  /** The newest completed run with a current judge: where a swap starts. */
+  latest_run_id: string | null;
+  /** A run on the replacement that can pair with it, if one exists. */
+  swap_run_id: string | null;
+  swap_run_status: RunStatus | null;
+};
+
+export type RetirementMatch = RetirementNotice & {
+  agents: RetirementAgentRef[];
+  used_as_judge: boolean;
+};
+
+export type RunRetirement = RetirementNotice & {
+  role: "agent" | "judge";
+  matched_on: RetirementMatchedOn;
+};
+
+export type Retirements = {
+  today: string;
+  oldest_checked_on: string | null;
+  days_since_check: number | null;
+  stale: boolean;
+  entries: RetirementEntry[];
+  matches: RetirementMatch[];
 };

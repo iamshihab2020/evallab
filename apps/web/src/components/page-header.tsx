@@ -22,7 +22,7 @@ export function PageHeader({
       {back && (
         <Link
           href={back.href}
-          className="group mb-4 inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="group mb-4 inline-flex items-center gap-1.5 rounded-sm text-sm print:hidden text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft
             aria-hidden
@@ -41,7 +41,8 @@ export function PageHeader({
             </p>
           )}
         </div>
-        {action && <div className="shrink-0">{action}</div>}
+        {/* Buttons do nothing on paper. */}
+        {action && <div className="shrink-0 print:hidden">{action}</div>}
       </div>
     </header>
   );

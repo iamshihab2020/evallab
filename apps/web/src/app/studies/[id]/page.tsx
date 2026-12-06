@@ -462,9 +462,11 @@ function RatersCard({ study }: { study: StudyDetail }) {
                       : `${Math.round(r.median_latency_ms)} ms`}
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
-                    {r.cost_per_100_usd === null
-                      ? "—"
-                      : `$${r.cost_per_100_usd.toFixed(4)}`}
+                    {r.cost_per_100_usd !== null
+                      ? `$${r.cost_per_100_usd.toFixed(4)}`
+                      : r.kind === "judge"
+                        ? "unknown"
+                        : "—"}
                   </TableCell>
                 </TableRow>
               ))}

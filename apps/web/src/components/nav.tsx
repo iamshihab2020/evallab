@@ -12,6 +12,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { OwnerAccess } from "@/components/owner-access";
 import { QuotaMeter } from "@/components/quota-meter";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
@@ -20,6 +21,7 @@ const links = [
   { href: "/test-sets", label: "Test sets" },
   { href: "/agents", label: "Agents" },
   { href: "/runs", label: "Runs" },
+  { href: "/swaps", label: "Swaps" },
   { href: "/compare", label: "Compare" },
   { href: "/studies", label: "Studies" },
 ];
@@ -71,7 +73,7 @@ export function Nav() {
 
   return (
     <ReducedMotionConfig>
-      <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md print:hidden">
         <div className="container mx-auto flex h-14 items-center justify-between gap-4 px-6 sm:px-10 lg:px-16">
           <Link
             href="/"
@@ -92,7 +94,7 @@ export function Nav() {
                   href={l.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative rounded-md px-3 py-1.5 text-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "relative whitespace-nowrap rounded-md px-2 lg:px-3 py-1.5 text-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
                       ? "text-foreground"
                       : "text-muted-foreground hover:text-foreground",
@@ -114,10 +116,11 @@ export function Nav() {
 
           <div className="flex items-center gap-2">
             <QuotaMeter />
+            <OwnerAccess />
             <button
               type="button"
               onClick={openTour}
-              className="hidden h-8 items-center rounded-md border border-border px-3 text-xs text-muted-foreground transition-colors duration-200 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:inline-flex"
+              className="hidden h-8 items-center whitespace-nowrap rounded-md border border-border px-3 text-xs text-muted-foreground transition-colors duration-200 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:inline-flex"
             >
               Take the tour
             </button>

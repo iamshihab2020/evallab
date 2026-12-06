@@ -1,4 +1,4 @@
-"""Runs endpoints: start, list, detail, delete."""
+"""Runs endpoints: start, replay, list, detail, compare, drift, retry, delete."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.config import DEFAULT_MODEL, RETIRED_MODELS
+from src.config import DEFAULT_MODEL
 from src.db import AsyncSessionLocal, get_db
 from src.deps import verify_api_key
 from src.models import (
@@ -18,16 +18,22 @@ from src.models import (
     AgentVersion,
     CaseResult,
     CompareInsight,
+    ImportedOutput,
     JudgeRubric,
     Run,
     Study,
     StudyRun,
     TestCase,
     TestSet,
+    TestSetSnapshot,
 )
+from src.routes.swaps import swap_pinning
 from src.schemas import (
     CaseResultRead,
     CompareInsightContent,
+    DriftReport,
+    DriftRow,
+    EndpointIn,
     FailureCluster,
     PassFlipTest,
     RunCompare,
@@ -35,21 +41,30 @@ from src.schemas import (
     RunListItem,
     RunRead,
     RunRejudge,
+    RunReplay,
+    RunRetry,
     RunStart,
 )
+from src.services import drift, endpoints, keyvault
+from src.services.calibration import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED
+from src.services.checks import CHECKS_VERSION, checks_for
 from src.services.clustering import cluster_failures
 from src.services.diff_analyzer import PromptSnapshot, explain_diff
+from src.services.endpoints import Endpoint, EndpointError
 from src.services.exporter import export_run_md
 from src.services.manifest import (
     DEFAULT_PROVIDER,
     RunConfig,
+    agent_provider,
     build_manifest,
     compute_config_hash,
     config_from_manifest,
     diff_config,
 )
-from src.services.runner import execute_rejudge, execute_run
+from src.services.retirements import for_run, format_day, retired_on_groq, shipped, today_utc
+from src.services.runner import execute_imported, execute_rejudge, execute_run
 from src.services.significance import ALPHA, pass_flip_test
+from src.services.snapshots import get_or_create_snapshot
 from src.services.stats import PASS_SCORE, compute_stats
 
 router = APIRouter(
@@ -68,14 +83,26 @@ async def start_run(
     test_set = await db.get(TestSet, body.test_set_id)
     if test_set is None:
         raise HTTPException(404, "Test set not found")
-    case_count = await db.scalar(
-        select(func.count(TestCase.id)).where(TestCase.test_set_id == body.test_set_id),
+    cases = list(
+        (
+            await db.scalars(
+                select(TestCase)
+                .where(TestCase.test_set_id == body.test_set_id)
+                .order_by(TestCase.position),
+            )
+        ).all(),
     )
-    if not case_count:
+    if not cases:
         raise HTTPException(400, "This test set has no cases. Add at least one before running it.")
     agent = await db.get(Agent, body.agent_id)
     if agent is None:
         raise HTTPException(404, "Agent not found")
+    if agent.kind == "external":
+        raise HTTPException(
+            400,
+            f"{agent.name} is a label for imported outputs; EvalLab cannot call it. "
+            "Import new outputs instead, or pick an agent with a prompt.",
+        )
 
     # Resolve which version this run pins to. Default = latest version of the agent.
     if body.agent_version_id is not None:
@@ -92,15 +119,15 @@ async def start_run(
         if version is None:
             raise HTTPException(500, "Agent has no versions; data is inconsistent.")
 
+    endpoint = await _endpoint(body.endpoint) if body.endpoint is not None else None
+
     # A run on a retired model fails every case with a 404 from Groq. Refuse it up
-    # front and say how to fix it, instead of launching thirty doomed calls.
-    for label, model in (("agent version", version.model), ("judge", body.judge_model)):
-        if model in RETIRED_MODELS:
-            raise HTTPException(
-                400,
-                f"The {label} uses {model}, which Groq has retired. "
-                "Edit the agent (or pick another judge) to choose a current model.",
-            )
+    # front and say how to fix it, instead of launching thirty doomed calls. An
+    # agent called at another endpoint is not on Groq, so its model name is not
+    # checked against Groq's list.
+    if endpoint is None:
+        _refuse_retired(version.model, "agent version", "Edit the agent to choose a current model.")
+    _refuse_retired(body.judge_model, "judge", "Pick another judge.")
 
     # Resolve which rubric this run pins to. Default = latest, same as the agent
     # version. Pinning an older one is how you reproduce a historical run exactly.
@@ -118,52 +145,140 @@ async def start_run(
                 "No judge rubric found; run `alembic upgrade head` to seed version 1.",
             )
 
+    # Freeze the cases now. The runner scores this copy, so editing a case while
+    # the run is going (or before a retry) cannot change what it measures.
+    snapshot = await get_or_create_snapshot(db, test_set.id, cases, test_set.domain_context)
+
+    return await _launch(
+        db,
+        background,
+        test_set_id=body.test_set_id,
+        snapshot_id=snapshot.id,
+        agent=agent,
+        version=version,
+        judge_model=body.judge_model,
+        rubric=rubric,
+        endpoint=endpoint,
+    )
+
+
+async def _endpoint(body: EndpointIn) -> Endpoint:
+    """Every check on a requested endpoint (services/endpoints.py); a 400 names
+    the rule an address breaks. The key is read out of its SecretStr only here."""
+    try:
+        base_url = await endpoints.validate(body.base_url)
+    except EndpointError as e:
+        raise HTTPException(400, str(e)) from e
+    return Endpoint(base_url=base_url, api_key=body.api_key.get_secret_value(), rpm=body.rpm)
+
+
+async def _launch(
+    db: AsyncSession,
+    background: BackgroundTasks,
+    *,
+    test_set_id: UUID,
+    snapshot_id: UUID,
+    agent: Agent,
+    version: AgentVersion,
+    judge_model: str,
+    rubric: JudgeRubric,
+    endpoint: Endpoint | None,
+) -> RunRead:
+    """Create a run that calls its agent, hold its key if it has one, start it."""
+    address = endpoint.base_url if endpoint is not None else None
     # The manifest is computed here, not in the runner: it describes what was
     # *asked for*, and it must exist even if the run errors before its first case.
     config = RunConfig(
-        provider=DEFAULT_PROVIDER,
+        provider=agent_provider(agent, address),
         model=version.model,
         temperature=version.temperature,
         max_tokens=version.max_tokens,
         agent_version_id=version.id,
         judge_provider=DEFAULT_PROVIDER,
-        judge_model=body.judge_model,
+        judge_model=judge_model,
         judge_rubric_id=rubric.id,
-        test_set_id=body.test_set_id,
+        test_set_id=test_set_id,
+        test_set_snapshot_id=snapshot_id,
     )
-
     run = Run(
-        test_set_id=body.test_set_id,
-        agent_id=body.agent_id,
+        test_set_id=test_set_id,
+        test_set_snapshot_id=snapshot_id,
+        agent_id=agent.id,
         agent_version_id=version.id,
-        judge_model=body.judge_model,
+        judge_model=judge_model,
         judge_rubric_id=rubric.id,
         config_hash=compute_config_hash(config),
         status="pending",
+        agent_endpoint=address,
     )
     db.add(run)
     await db.commit()
     await db.refresh(run)
 
+    if endpoint is not None:
+        # Memory only. The runner drops it when the run ends.
+        keyvault.put(run.id, endpoint)
     background.add_task(execute_run, run.id, AsyncSessionLocal)
+    return await _run_read(db, run)
 
-    return RunRead(
-        id=run.id,
-        test_set_id=run.test_set_id,
-        agent_id=run.agent_id,
-        agent_version_id=run.agent_version_id,
-        agent_version=version.version,
-        judge_model=run.judge_model,
-        judge_rubric_id=run.judge_rubric_id,
-        judge_rubric_version=rubric.version,
-        config_hash=run.config_hash,
-        status=run.status,
-        started_at=run.started_at,
-        completed_at=run.completed_at,
-        total_cases=run.total_cases,
-        completed_cases=run.completed_cases,
-        errored_cases=run.errored_cases,
-        error=run.error,
+
+@router.post("/{run_id}/replay", response_model=RunRead, status_code=status.HTTP_201_CREATED)
+async def replay_run(
+    run_id: UUID,
+    body: RunReplay,
+    background: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> RunRead:
+    """Run another run's inputs through a candidate model, as a new run.
+
+    Only the candidate is called; the baseline keeps the outputs it has, whether
+    they were imported or produced here. The new run pins the source run's
+    frozen cases, judge and rubric, so the two can form a swap even if the test
+    set was edited since. The candidate becomes a prompt agent of its own.
+    """
+    source = await db.get(Run, run_id)
+    if source is None:
+        raise HTTPException(404, "Run not found")
+    model = body.model.strip()
+    if not model:
+        raise HTTPException(400, "Name the candidate's model.")
+    endpoint = await _endpoint(body.endpoint) if body.endpoint is not None else None
+    if endpoint is None:
+        _refuse_retired(model, "candidate")
+    _refuse_retired(source.judge_model, "judge")
+    rubric = await db.get(JudgeRubric, source.judge_rubric_id)
+    if rubric is None:
+        raise HTTPException(409, "The imported run's judge rubric no longer exists.")
+
+    agent = Agent(
+        name=(body.name or "").strip() or model,
+        system_prompt=body.system_prompt,
+        model=model,
+        temperature=body.temperature,
+        max_tokens=body.max_tokens,
+    )
+    db.add(agent)
+    await db.flush()
+    version = AgentVersion(
+        agent_id=agent.id,
+        version=1,
+        system_prompt=agent.system_prompt,
+        model=agent.model,
+        temperature=agent.temperature,
+        max_tokens=agent.max_tokens,
+    )
+    db.add(version)
+    await db.flush()
+    return await _launch(
+        db,
+        background,
+        test_set_id=source.test_set_id,
+        snapshot_id=source.test_set_snapshot_id,
+        agent=agent,
+        version=version,
+        judge_model=source.judge_model,
+        rubric=rubric,
+        endpoint=endpoint,
     )
 
 
@@ -228,6 +343,8 @@ async def list_runs(
             errored_cases=r.Run.errored_cases,
             pass_rate=pass_rates.get(r.Run.id) if r.Run.status == "completed" else None,
             source_run_id=r.Run.source_run_id,
+            origin=r.Run.origin,
+            agent_endpoint=r.Run.agent_endpoint,
         )
         for r in rows
     ]
@@ -258,7 +375,12 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
     # the judge model lives on the run.
     agent_model = version.model if version else None
     stats = (
-        compute_stats(case_results, agent_model=agent_model, judge_model=run.judge_model)
+        compute_stats(
+            case_results,
+            agent_model=agent_model,
+            judge_model=run.judge_model,
+            agent_endpoint=run.agent_endpoint,
+        )
         if run.status == "completed"
         else None
     )
@@ -270,11 +392,12 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
     # The manifest needs the pinned version for model/temperature/max_tokens. If
     # that row is gone the honest answer is "unknown", not the agent's current
     # settings — those may have changed since the run.
+    snapshot = await db.get(TestSetSnapshot, run.test_set_snapshot_id)
     manifest = None
     if version is not None:
         manifest = build_manifest(
             RunConfig(
-                provider=DEFAULT_PROVIDER,
+                provider=agent_provider(agent, run.agent_endpoint),
                 model=version.model,
                 temperature=version.temperature,
                 max_tokens=version.max_tokens,
@@ -283,11 +406,23 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
                 judge_model=run.judge_model,
                 judge_rubric_id=run.judge_rubric_id,
                 test_set_id=run.test_set_id,
+                test_set_snapshot_id=run.test_set_snapshot_id,
             ),
             config_hash=run.config_hash,
             agent_version=version.version,
             judge_rubric_version=rubric.version if rubric else None,
+            snapshot_content_hash=snapshot.content_hash if snapshot else None,
+            snapshot_backfilled=snapshot.backfilled if snapshot else None,
+            config_hash_v1=run.config_hash_v1,
         )
+
+    retirements = for_run(
+        shipped().entries,
+        agent_provider_label=agent_provider(agent, run.agent_endpoint),
+        agent_model=agent_model,
+        judge_model=run.judge_model,
+        today=today_utc(),
+    )
 
     return RunDetail(
         id=run.id,
@@ -307,6 +442,9 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
         errored_cases=run.errored_cases,
         error=run.error,
         source_run_id=run.source_run_id,
+        origin=run.origin,
+        test_set_snapshot_id=run.test_set_snapshot_id,
+        agent_endpoint=run.agent_endpoint,
         test_set_name=test_set.name if test_set else "",
         test_set_domain_context=test_set.domain_context if test_set else None,
         agent_name=agent.name if agent else "",
@@ -314,6 +452,7 @@ async def _build_run_detail(run_id: UUID, db: AsyncSession) -> RunDetail:
         case_results=[CaseResultRead.model_validate(cr) for cr in case_results],
         stats=stats,
         failure_clusters=clusters,
+        retirements=retirements,
     )
 
 
@@ -408,6 +547,79 @@ def _significance(pass_pairs: list[tuple[bool, bool]]) -> PassFlipTest | None:
         p_value=t.p_value,
         alpha=ALPHA,
         verdict=t.verdict,
+    )
+
+
+async def _max_tokens(db: AsyncSession, run: Run) -> int | None:
+    """The token limit the run's pinned agent version used, if it is still stored."""
+    if run.agent_version_id is None:
+        return None
+    version = await db.get(AgentVersion, run.agent_version_id)
+    return version.max_tokens if version is not None else None
+
+
+# Declared before /{run_id}, which would otherwise read "drift" as an id.
+@router.get("/drift", response_model=DriftReport)
+async def drift_runs(
+    a: UUID = Query(..., description="The baseline run"),
+    b: UUID = Query(..., description="The candidate run"),
+    db: AsyncSession = Depends(get_db),
+) -> DriftReport:
+    """How the two runs' outputs differ in length, format, refusals and tool calls.
+
+    No judge is involved, so unlike /compare the rubrics may differ. Checks
+    missing from a row, or made by older rules or against another schema, are
+    computed again from the stored output (services/checks.py).
+    """
+    baseline = await db.get(Run, a)
+    candidate = await db.get(Run, b)
+    if baseline is None or candidate is None:
+        raise HTTPException(404, "Run not found")
+    if baseline.test_set_id != candidate.test_set_id:
+        raise HTTPException(400, "Cannot compare runs from different test sets.")
+    if baseline.status != "completed" or candidate.status != "completed":
+        raise HTTPException(409, "Both runs must be completed before comparison.")
+
+    test_set = await db.get(TestSet, baseline.test_set_id)
+    schema = test_set.output_schema if test_set is not None else None
+    limits = {
+        baseline.id: await _max_tokens(db, baseline),
+        candidate.id: await _max_tokens(db, candidate),
+    }
+    results = (await db.scalars(select(CaseResult).where(CaseResult.run_id.in_([a, b])))).all()
+    by_run: dict[UUID, dict[UUID, CaseResult]] = {a: {}, b: {}}
+    for cr in results:
+        by_run[cr.run_id][cr.test_case_id] = cr
+
+    def position(case_id: UUID) -> tuple[int, str]:
+        case = by_run[a][case_id].test_case
+        return (case.position if case is not None else 0, str(case_id))
+
+    def checks(cr: CaseResult) -> dict[str, object] | None:
+        return checks_for(
+            cr.checks,
+            cr.agent_output,
+            tokens=cr.agent_output_tokens,
+            max_tokens=limits[cr.run_id],
+            schema=schema,
+        )
+
+    pairs = []
+    for case_id in sorted(set(by_run[a]) & set(by_run[b]), key=position):
+        ca, cb = checks(by_run[a][case_id]), checks(by_run[b][case_id])
+        if ca is not None and cb is not None:
+            pairs.append((case_id, ca, cb))
+
+    return DriftReport(
+        baseline_run_id=a,
+        candidate_run_id=b,
+        paired_cases=len(pairs),
+        checks_version=CHECKS_VERSION,
+        has_schema=schema is not None,
+        level=drift.LEVEL,
+        resamples=BOOTSTRAP_RESAMPLES,
+        seed=BOOTSTRAP_SEED,
+        rows=[DriftRow.model_validate(r, from_attributes=True) for r in drift.drift_rows(pairs)],
     )
 
 
@@ -594,11 +806,14 @@ async def explain_compare(
     return insight
 
 
-def _refuse_retired(model: str, label: str) -> None:
-    if model in RETIRED_MODELS:
+def _refuse_retired(model: str, label: str, fix: str = "Pick a current model.") -> None:
+    """Refuse a Groq model past its shutdown date (data/retirements.json)."""
+    entry = retired_on_groq(model)
+    if entry is not None:
         raise HTTPException(
             400,
-            f"The {label} uses {model}, which Groq has retired. Pick a current model.",
+            f"The {label} uses {model}, which Groq retired on "
+            f"{format_day(entry.retires_on)}. {fix}",
         )
 
 
@@ -627,6 +842,9 @@ async def _run_read(db: AsyncSession, run: Run) -> RunRead:
         errored_cases=run.errored_cases,
         error=run.error,
         source_run_id=run.source_run_id,
+        origin=run.origin,
+        test_set_snapshot_id=run.test_set_snapshot_id,
+        agent_endpoint=run.agent_endpoint,
     )
 
 
@@ -635,19 +853,32 @@ async def retry_run_cases(
     run_id: UUID,
     background: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    body: RunRetry | None = None,
 ) -> RunRead:
     """Re-run only the cases that errored or never ran, with the run's pinned config.
 
     A provider blip or a restart mid-run otherwise means re-running every case
-    (and paying for it again) just to fill a few gaps.
+    (and paying for it again) just to fill a few gaps. A run that called its
+    agent at a custom endpoint needs the key again: it was not kept.
     """
     run = await db.get(Run, run_id)
     if run is None:
         raise HTTPException(404, "Run not found")
     if run.status in ("pending", "running"):
         raise HTTPException(409, "This run is still in progress.")
+    swap_name = await swap_pinning(db, run_id)
+    if swap_name is not None:
+        raise HTTPException(
+            409,
+            f"The swap “{swap_name}” was decided on this run's results; retrying would "
+            "change them. Delete the swap first.",
+        )
     _refuse_retired(run.judge_model, "judge")
-    if run.source_run_id is None:
+    if run.origin == "rejudged" and run.source_run_id is None:
+        raise HTTPException(
+            409, "The run this one re-judged has been deleted, so its outputs are gone."
+        )
+    if run.origin == "executed":
         version = (
             await db.get(AgentVersion, run.agent_version_id)
             if run.agent_version_id is not None
@@ -655,23 +886,38 @@ async def retry_run_cases(
         )
         if version is None:
             raise HTTPException(409, "This run's pinned agent version no longer exists.")
-        _refuse_retired(version.model, "agent version")
+        if run.agent_endpoint is None:
+            _refuse_retired(version.model, "agent version")
+    endpoint = await _retry_endpoint(run, body.endpoint if body is not None else None)
 
     results = list(
         (await db.scalars(select(CaseResult).where(CaseResult.run_id == run_id))).all(),
     )
     errored = [cr for cr in results if cr.error is not None]
     have = {cr.test_case_id for cr in results}
-    # Cases that never got a result (the run was interrupted). Only cases that
-    # existed when the run started: later additions were never part of it.
-    case_rows = (
-        await db.execute(
-            select(TestCase.id, TestCase.created_at).where(
-                TestCase.test_set_id == run.test_set_id,
-            ),
+    # Cases that never got a result (the run was interrupted). Only cases in the
+    # run's snapshot that still exist: later additions were never part of it, and
+    # a deleted case cannot hold a result.
+    live_case_ids = set(
+        (
+            await db.scalars(
+                select(TestCase.id).where(TestCase.test_set_id == run.test_set_id),
+            )
+        ).all(),
+    )
+    snapshot = await db.get(TestSetSnapshot, run.test_set_snapshot_id)
+    pinned = {UUID(c["id"]) for c in snapshot.cases} if snapshot is not None else live_case_ids
+    missing = (pinned & live_case_ids) - have
+    if run.origin == "imported":
+        # An import can only score cases the file supplied outputs for.
+        imported_case_ids = set(
+            (
+                await db.scalars(
+                    select(ImportedOutput.test_case_id).where(ImportedOutput.run_id == run_id),
+                )
+            ).all(),
         )
-    ).all()
-    missing = {cid for cid, created in case_rows if cid not in have and created <= run.started_at}
+        missing &= imported_case_ids
     if run.source_run_id is not None:
         # A re-judge can only score cases the source run has outputs for.
         source_case_ids = set(
@@ -687,7 +933,7 @@ async def retry_run_cases(
     targets = {cr.test_case_id for cr in errored} | missing
     if not targets:
         raise HTTPException(400, "Nothing to retry: every case in this run was scored.")
-    if run.source_run_id is None and any(cr.agent_output is not None for cr in errored):
+    if run.origin == "executed" and any(cr.agent_output is not None for cr in errored):
         # Retrying asks the agent again. Where only the judge failed, a re-judge
         # may already have scored the old output, and would then be compared
         # with a judge score for a different one.
@@ -717,7 +963,13 @@ async def retry_run_cases(
     await db.commit()
     await db.refresh(run)
 
-    if run.source_run_id is not None:
+    if endpoint is not None:
+        keyvault.put(run.id, endpoint)
+    # Dispatch on where the outputs came from. An imported run must never reach
+    # execute_run: its agent is a label for a model EvalLab cannot call.
+    if run.origin == "imported":
+        background.add_task(execute_imported, run.id, AsyncSessionLocal, targets)
+    elif run.source_run_id is not None:
         background.add_task(
             execute_rejudge,
             run.id,
@@ -728,6 +980,40 @@ async def retry_run_cases(
     else:
         background.add_task(execute_run, run.id, AsyncSessionLocal, targets)
     return await _run_read(db, run)
+
+
+async def _retry_endpoint(run: Run, requested: EndpointIn | None) -> Endpoint | None:
+    """The endpoint a retry calls the agent at: the run's own address, with the
+    key given again. Refuses an endpoint where the run takes none."""
+    if run.origin != "executed":
+        if requested is not None:
+            raise HTTPException(
+                400,
+                "A re-judge or an imported run never calls the agent, so it takes no endpoint.",
+            )
+        return None
+    if run.agent_endpoint is None:
+        if requested is not None:
+            raise HTTPException(
+                400,
+                "This run called its agent on Groq. A retry keeps the run's setup, so it "
+                "takes no endpoint; start a new run to call another address.",
+            )
+        return None
+    if requested is None:
+        raise HTTPException(
+            400,
+            f"This run called its agent at {run.agent_endpoint}. The key was not kept, "
+            "so give it again to retry.",
+        )
+    endpoint = await _endpoint(requested)
+    if endpoint.base_url != run.agent_endpoint:
+        raise HTTPException(
+            400,
+            f"A retry must call the run's own address, {run.agent_endpoint}. Another "
+            "would mix two servers' outputs in one run.",
+        )
+    return endpoint
 
 
 @router.post("/{run_id}/rejudge", response_model=RunRead, status_code=status.HTTP_201_CREATED)
@@ -759,8 +1045,9 @@ async def rejudge_run(
     if await db.get(JudgeRubric, rubric_id) is None:
         raise HTTPException(400, "judge_rubric_id does not exist")
 
+    source_agent = await db.get(Agent, source.agent_id)
     config = RunConfig(
-        provider=DEFAULT_PROVIDER,
+        provider=agent_provider(source_agent, source.agent_endpoint),
         model=version.model,
         temperature=version.temperature,
         max_tokens=version.max_tokens,
@@ -769,6 +1056,7 @@ async def rejudge_run(
         judge_model=body.judge_model,
         judge_rubric_id=rubric_id,
         test_set_id=source.test_set_id,
+        test_set_snapshot_id=source.test_set_snapshot_id,
     )
     run = Run(
         test_set_id=source.test_set_id,
@@ -779,6 +1067,11 @@ async def rejudge_run(
         config_hash=compute_config_hash(config),
         status="pending",
         source_run_id=source.id,
+        origin="rejudged",
+        # The outputs came from there, so the manifest keeps naming it.
+        agent_endpoint=source.agent_endpoint,
+        # Same outputs over the same cases: the frozen copy carries over.
+        test_set_snapshot_id=source.test_set_snapshot_id,
     )
     db.add(run)
     await db.commit()
@@ -801,6 +1094,11 @@ async def delete_run(run_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     if study_name is not None:
         raise HTTPException(
             409, f"This run is part of the study “{study_name}”. Delete the study first."
+        )
+    swap_name = await swap_pinning(db, run_id)
+    if swap_name is not None:
+        raise HTTPException(
+            409, f"This run is part of the swap “{swap_name}”. Delete the swap first."
         )
     await db.delete(run)
     await db.commit()

@@ -13,7 +13,12 @@ import {
   Delta,
   direction,
 } from "@/components/delta";
-import { Markdown } from "@/components/markdown";
+import {
+  CaseCompareDialog,
+  type CasePair,
+  extractInput,
+} from "@/components/case-compare-dialog";
+import { DriftTable } from "@/components/drift-table";
 import { PageHeader } from "@/components/page-header";
 import { PassRate } from "@/components/pass-rate";
 import {
@@ -25,12 +30,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Verdict } from "@/components/verdict";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
   Table,
@@ -44,7 +43,6 @@ import { api } from "@/lib/api";
 import { formatP, formatPct, pctDelta } from "@/lib/format";
 import { modelName } from "@/lib/models";
 import type {
-  CaseResult,
   CompareInsight,
   PassFlipTest,
   RunCompare,
@@ -333,9 +331,7 @@ function CompareHowItWorks() {
 
 function CompareView({ data }: { data: RunCompare }) {
   const [sort, setSort] = useState<SortDir>("none");
-  const [open, setOpen] = useState<{ a: CaseResult; b: CaseResult } | null>(
-    null,
-  );
+  const [open, setOpen] = useState<CasePair | null>(null);
   // The dialog has no trigger element, so it can't restore focus by itself.
   const returnFocus = useRef<HTMLElement | null>(null);
 
@@ -397,6 +393,8 @@ function CompareView({ data }: { data: RunCompare }) {
         <RunStatsCard label="Run A" run={data.run_a} />
         <RunStatsCard label="Run B" run={data.run_b} />
       </div>
+
+      <DriftTable aId={data.run_a.id} bId={data.run_b.id} />
 
       <div className="text-sm text-muted-foreground">
         {data.cases_improved.length} improved · {data.cases_regressed.length}{" "}
@@ -495,28 +493,11 @@ function CompareView({ data }: { data: RunCompare }) {
         </Table>
       </div>
 
-      <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
-        <DialogContent
-          className="sm:max-w-4xl max-h-[80vh] overflow-y-auto"
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            returnFocus.current?.focus();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Case comparison</DialogTitle>
-          </DialogHeader>
-          {open && (
-            <div className="space-y-4 text-sm">
-              <p className="font-medium">{extractInput(open.a)}</p>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <CaseSide label="Run A" cr={open.a} />
-                <CaseSide label="Run B" cr={open.b} />
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <CaseCompareDialog
+        open={open}
+        onClose={() => setOpen(null)}
+        returnFocus={returnFocus}
+      />
     </div>
   );
 }
@@ -545,6 +526,7 @@ const CONFIG_FIELD_LABEL: Record<string, string> = {
   judge_rubric_version: "rubric",
   test_set_id: "test set",
   test_set: "test set",
+  test_set_snapshot_id: "cases",
 };
 
 const configFieldLabel = (field: string) =>
@@ -682,9 +664,11 @@ function RunStatsCard({
           {s.tokens_total > 0 && (
             <div className="text-xs text-muted-foreground font-mono tabular-nums">
               {compactTokens(s.tokens_total)} tok
-              {s.estimated_cost_usd > 0
-                ? ` · ~$${s.estimated_cost_usd.toFixed(4)}`
-                : ""}
+              {s.has_unpriced_calls
+                ? " · cost unknown"
+                : s.estimated_cost_usd > 0
+                  ? ` · ~$${s.estimated_cost_usd.toFixed(4)}`
+                  : ""}
             </div>
           )}
           <div className="space-y-1 pt-2">
@@ -781,47 +765,6 @@ function DimensionDelta({
       </div>
     </div>
   );
-}
-
-function CaseSide({ label, cr }: { label: string; cr: CaseResult }) {
-  return (
-    <div className="space-y-2 rounded border p-3">
-      <div className="flex items-center justify-between">
-        <p className="font-semibold">{label}</p>
-        {cr.error ? (
-          <Badge variant="destructive">err</Badge>
-        ) : (
-          <Badge variant="secondary">score {cr.judge_score}</Badge>
-        )}
-      </div>
-      {cr.error ? (
-        <pre className="text-xs text-destructive whitespace-pre-wrap">
-          {cr.error}
-        </pre>
-      ) : (
-        <>
-          <div>
-            <p className="text-xs text-muted-foreground">Output</p>
-            {cr.agent_output && (
-              <Markdown text={cr.agent_output} className="text-sm" />
-            )}
-          </div>
-          {cr.judge_reasoning && (
-            <div>
-              <p className="text-xs text-muted-foreground">Judge</p>
-              <Markdown text={cr.judge_reasoning} className="text-sm" />
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-function extractInput(cr: CaseResult): string {
-  if (!cr.agent_prompt_sent) return cr.error || "—";
-  const idx = cr.agent_prompt_sent.indexOf("USER:\n");
-  return idx >= 0 ? cr.agent_prompt_sent.slice(idx + 6) : cr.agent_prompt_sent;
 }
 
 function DiffExplainer({ aId, bId }: { aId: string; bId: string }) {

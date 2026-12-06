@@ -26,6 +26,9 @@ class TestSet(Base):
     name: Mapped[str] = mapped_column(nullable=False)
     description: Mapped[str | None] = mapped_column(nullable=True)
     domain_context: Mapped[str | None] = mapped_column(nullable=True)
+    # A JSON schema every output is checked against (services/checks.py); only a
+    # small subset of keywords is accepted.
+    output_schema: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         TS_TZ, nullable=False, server_default=func.now(), onupdate=func.now()
@@ -55,11 +58,27 @@ class TestCase(Base):
     test_set: Mapped["TestSet"] = relationship(back_populates="cases")
 
 
+AGENT_KINDS = ("prompt", "external")
+RUN_ORIGINS = ("executed", "rejudged", "imported")
+
+
 class Agent(Base):
+    """A prompt EvalLab can call, or a label for a model it cannot.
+
+    ``kind = "external"`` marks a label for outputs that were imported, not
+    produced here (another provider, a retired model, a fine-tune served
+    elsewhere). Such an agent has no system prompt and is never called: its
+    prompt-shaping columns hold "" and 0 because the columns are NOT NULL.
+    """
+
     __tablename__ = "agents"
+    __table_args__ = (CheckConstraint("kind IN ('prompt', 'external')", name="ck_agents_kind"),)
 
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(nullable=False)
+    kind: Mapped[str] = mapped_column(nullable=False, default="prompt", server_default="prompt")
+    # Free text for external agents ("openai", "anthropic", "self-hosted").
+    provider: Mapped[str | None] = mapped_column(nullable=True)
     system_prompt: Mapped[str] = mapped_column(nullable=False)
     model: Mapped[str] = mapped_column(nullable=False, default=DEFAULT_MODEL)
     temperature: Mapped[float] = mapped_column(nullable=False, default=0.7)
@@ -124,8 +143,41 @@ class JudgeRubric(Base):
     created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
 
 
+class TestSetSnapshot(Base):
+    """A frozen copy of a test set's cases and domain context.
+
+    Cases are editable in place, so ``test_set_id`` alone does not say what a run
+    measured. A snapshot does: ``content_hash`` is a sha256 over the ordered case
+    contents plus the domain context (see services/snapshots.py), and two runs
+    with the same snapshot were scored on identical inputs. A swap requires that.
+    """
+
+    __tablename__ = "test_set_snapshots"
+    __table_args__ = (
+        UniqueConstraint("test_set_id", "content_hash", name="uq_test_set_snapshots_content"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    test_set_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("test_sets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    content_hash: Mapped[str] = mapped_column(nullable=False)
+    cases: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    domain_context: Mapped[str | None] = mapped_column(nullable=True)
+    # True when built after the fact from the cases as they stood then, so the
+    # cases a historical run actually saw may differ (filled by a later stage).
+    backfilled: Mapped[bool] = mapped_column(nullable=False, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
+
+
 class Run(Base):
     __tablename__ = "runs"
+    __table_args__ = (
+        CheckConstraint("origin IN ('executed', 'rejudged', 'imported')", name="ck_runs_origin"),
+    )
 
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     test_set_id: Mapped[UUID] = mapped_column(
@@ -164,6 +216,30 @@ class Run(Base):
         ForeignKey("runs.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # Where the outputs came from: the agent was called here ("executed"),
+    # another run's outputs were scored again ("rejudged"), or the user supplied
+    # them in a file ("imported"). Retry dispatches on it, so an imported run
+    # can never call a model it only has a label for.
+    origin: Mapped[str] = mapped_column(
+        nullable=False, default="executed", server_default="executed"
+    )
+    # The frozen copy of the cases this run scored. NOT NULL since migration
+    # 0013, which backfilled one for every earlier run. It is the tenth field of
+    # the config hash.
+    test_set_snapshot_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("test_set_snapshots.id"),
+        nullable=False,
+        index=True,
+    )
+    # The nine-field config hash from before the snapshot joined the hash. Set
+    # only on runs that existed when migration 0013 ran.
+    config_hash_v1: Mapped[str | None] = mapped_column(nullable=True)
+    # The OpenAI-compatible address the agent was called at, when not Groq:
+    # scheme, host, port and path only (services/endpoints.py). Never the key,
+    # which is held in memory for the run and dropped when it ends. A re-judge
+    # copies its source's, since the outputs it scores came from there.
+    agent_endpoint: Mapped[str | None] = mapped_column(nullable=True)
 
 
 class CompareInsight(Base):
@@ -183,6 +259,29 @@ class CompareInsight(Base):
     )
     content: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
+
+
+class ImportedOutput(Base):
+    """An output supplied in an import file, waiting to be (or already) judged.
+
+    Kept apart from ``case_results`` because a result row is written once, when
+    the case is scored, and retry deletes errored ones. The imported text has to
+    survive both, so a retry can score it again without asking for the file.
+    """
+
+    __tablename__ = "imported_outputs"
+
+    run_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("runs.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    test_case_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("test_cases.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    output: Mapped[str] = mapped_column(nullable=False)
 
 
 class CaseResult(Base):
@@ -218,6 +317,9 @@ class CaseResult(Base):
     dim_tone: Mapped[int | None] = mapped_column(nullable=True)
     dim_safety: Mapped[int | None] = mapped_column(nullable=True)
     error: Mapped[str | None] = mapped_column(nullable=True)
+    # Values measured without a model (services/checks.py). A cache: computed
+    # again from the output on read when missing or out of date.
+    checks: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())
 
     test_case: Mapped["TestCase"] = relationship(lazy="joined")
@@ -288,3 +390,39 @@ class StudyRun(Base):
     position: Mapped[int] = mapped_column(nullable=False, default=0)
 
     study: Mapped["Study"] = relationship(back_populates="runs")
+
+
+class Swap(Base):
+    """A stored decision: can the candidate run's model replace the baseline's?
+
+    ``result`` is computed once, when the swap is created, from both runs'
+    stored case results (services/swap_verdict.py), and never recomputed on
+    read: a decision someone signed off must not change under them. Both runs
+    are pinned, so they cannot be deleted or retried while the swap exists.
+    """
+
+    __tablename__ = "swaps"
+    __table_args__ = (
+        CheckConstraint("baseline_run_id <> candidate_run_id", name="ck_swaps_two_runs"),
+        CheckConstraint(
+            "tolerance_pp > 0 AND tolerance_pp <= 100", name="ck_swaps_tolerance_range"
+        ),
+        CheckConstraint("alpha > 0 AND alpha < 0.5", name="ck_swaps_alpha_range"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(nullable=False)
+    # No ON DELETE: deleting a pinned run is refused instead.
+    baseline_run_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("runs.id"), nullable=False, index=True
+    )
+    candidate_run_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("runs.id"), nullable=False, index=True
+    )
+    tolerance_pp: Mapped[float] = mapped_column(nullable=False, default=5.0)
+    alpha: Mapped[float] = mapped_column(nullable=False, default=0.05)
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    # sha256 over the canonical bytes of ``result`` (services/swap_report.py),
+    # set when the swap is created. Nullable only because the column predates it.
+    report_hash: Mapped[str | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TS_TZ, nullable=False, server_default=func.now())

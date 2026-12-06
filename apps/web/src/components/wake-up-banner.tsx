@@ -72,7 +72,7 @@ export function WakeUpBanner() {
             animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
             exit={{ height: 0, opacity: 0, filter: blur.disclosure }}
             transition={unfold}
-            className="overflow-hidden"
+            className="overflow-hidden print:hidden"
           >
             <div
               className={`border-b transition-colors duration-200 ${

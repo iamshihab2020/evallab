@@ -5,6 +5,12 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import {
+  EndpointFields,
+  emptyEndpoint,
+  endpointInput,
+  type EndpointDraft,
+} from "@/components/endpoint-fields";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,7 +31,8 @@ import {
 } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { JUDGE_MODELS } from "@/lib/models";
-import type { Run, RunDetail } from "@/lib/types";
+import type { EndpointInput, Run, RunDetail } from "@/lib/types";
+import { useAccess } from "@/lib/use-access";
 
 /**
  * Re-runs only the cases that errored or never ran, with the run's pinned
@@ -34,8 +41,11 @@ import type { Run, RunDetail } from "@/lib/types";
 export function RetryCasesButton({ run }: { run: RunDetail }) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: () =>
-      api<Run>(`/api/v1/runs/${run.id}/retry`, { method: "POST" }),
+    mutationFn: (endpoint: EndpointInput | null) =>
+      api<Run>(`/api/v1/runs/${run.id}/retry`, {
+        method: "POST",
+        ...(endpoint ? { body: JSON.stringify({ endpoint }) } : {}),
+      }),
     onSuccess: (updated) => {
       const n = updated.total_cases - updated.completed_cases;
       toast.success(`Retrying ${n} ${n === 1 ? "case" : "cases"}`);
@@ -51,17 +61,109 @@ export function RetryCasesButton({ run }: { run: RunDetail }) {
     run.completed_cases < run.total_cases;
   if (!finished || !hasGaps) return null;
 
+  const label =
+    run.errored_cases > 0
+      ? `Retry ${run.errored_cases} errored`
+      : "Retry unscored cases";
+  // The key for a custom endpoint was not kept, so the retry asks for it.
+  if (run.origin === "executed" && run.agent_endpoint) {
+    return (
+      <RetryWithKeyDialog
+        address={run.agent_endpoint}
+        label={label}
+        pending={mutation.isPending}
+        onRetry={(endpoint, done) =>
+          mutation.mutate(endpoint, { onSuccess: done })
+        }
+      />
+    );
+  }
+
   return (
     <Button
       variant="outline"
       loading={mutation.isPending}
-      onClick={() => mutation.mutate()}
+      onClick={() => mutation.mutate(null)}
       title="Re-run only the cases that errored or never ran"
     >
-      {run.errored_cases > 0
-        ? `Retry ${run.errored_cases} errored`
-        : "Retry unscored cases"}
+      {label}
     </Button>
+  );
+}
+
+function RetryWithKeyDialog({
+  address,
+  label,
+  pending,
+  onRetry,
+}: {
+  address: string;
+  label: string;
+  pending: boolean;
+  onRetry: (endpoint: EndpointInput, done: () => void) => void;
+}) {
+  const { privateEndpoints } = useAccess();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<EndpointDraft>(() => ({
+    ...emptyEndpoint(false),
+    base_url: address,
+  }));
+  const [problem, setProblem] = useState<string | null>(null);
+
+  function close() {
+    setOpen(false);
+    setDraft((d) => ({ ...d, api_key: "" }));
+    setProblem(null);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => (v ? setOpen(true) : close())}>
+      <DialogTrigger asChild>
+        <Button
+          variant="outline"
+          title="Re-run only the cases that errored or never ran"
+        >
+          {label}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{label}</DialogTitle>
+          <DialogDescription>
+            This run called its agent at its own endpoint. The key was used for
+            the run and then dropped, so give it again to retry.
+          </DialogDescription>
+        </DialogHeader>
+        <EndpointFields
+          idPrefix="retry-endpoint"
+          value={draft}
+          onChange={setDraft}
+          privateOk={privateEndpoints}
+          fixedUrl={address}
+        />
+        {problem && (
+          <p role="alert" className="text-sm text-destructive">
+            {problem}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="ghost" onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            loading={pending}
+            onClick={() => {
+              const parsed = endpointInput(draft);
+              if (typeof parsed === "string") return setProblem(parsed);
+              setProblem(null);
+              onRetry(parsed, close);
+            }}
+          >
+            Retry
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

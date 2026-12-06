@@ -2,7 +2,7 @@
 
 Project-specific guidance for Claude Code working in this repo. Read once, refer back as needed.
 
-The build plan, schemas, API design, and rationale live in [SPEC.md](./SPEC.md). This file captures **how to work** on the project; SPEC.md captures **what to build**.
+The build plan, schemas, API design, and rationale live in [SPEC.md](./.github/SPEC.md). This file captures **how to work** on the project; SPEC.md captures **what to build**.
 
 ---
 
@@ -56,7 +56,9 @@ These aren't preferences — they decide design.
 
 ## Auth model
 
-No user accounts. If the env var `EVALLAB_API_KEY` is set on the backend, every request must carry `X-API-Key: <key>`. If unset, the auth check is a no-op (local dev). The frontend reads `NEXT_PUBLIC_API_KEY` and injects it via the `lib/api.ts` fetch wrapper.
+No user accounts. `EVALLAB_API_KEY` on the backend is the owner key. If unset, the auth check is a no-op (local dev). If set, requests must carry `X-API-Key: <key>`, except that with `EVALLAB_PUBLIC_READ=true` read-only requests (GET) need no key: visitors browse, only the owner changes things. The API refuses to start with public read on and no key.
+
+The key is never put in a `NEXT_PUBLIC_*` variable, because Next.js inlines those into the browser bundle. The owner types it into the "Owner sign-in" dialog; `lib/owner-key.ts` keeps it in `sessionStorage` for that tab and `lib/api.ts` sends it.
 
 ---
 
@@ -88,13 +90,15 @@ Open <http://localhost:3030> (the API runs on :8080; `bash dev.sh` starts both).
 
 ```
 EvalLab/
-├── SPEC.md           # authoritative build plan
 ├── CLAUDE.md         # this file
 ├── README.md         # public walkthrough
 ├── apps/
 │   ├── api/          # FastAPI + SQLAlchemy + Alembic + Groq client
+│   ├── cli/          # `evallab` command-line client (httpx only)
 │   └── web/          # Next.js 16 + shadcn/ui
-└── .github/workflows/
+└── .github/
+    ├── SPEC.md       # authoritative build plan
+    └── workflows/
 ```
 
 ---

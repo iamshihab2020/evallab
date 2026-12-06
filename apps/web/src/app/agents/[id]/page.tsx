@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { AgentForm, type AgentFormValues } from "@/components/agent-form";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
+import { AgentRetirementBanner } from "@/components/retirement-notice";
 import { DetailSkeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -126,32 +127,50 @@ export default function AgentDetailPage() {
         }
       />
 
+      <AgentRetirementBanner agentId={data.id} />
+
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 fade-up">
         {/* Left column: editor + test prompt */}
         <div className="space-y-6 min-w-0">
-          <section className="rounded-lg border border-border bg-card p-6">
-            <div className="mb-5 space-y-1">
-              <h2 className="text-sm font-medium">Edit prompt</h2>
-              <p className="text-xs text-muted-foreground">
-                Changing the prompt, model, temperature or max tokens saves a
-                new version. Runs keep the version they were started with.
+          {data.kind === "external" ? (
+            <section className="rounded-lg border border-border bg-card p-6 space-y-2">
+              <h2 className="text-sm font-medium">
+                A label for imported outputs
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                The outputs scored under this name came from a file
+                {data.provider ? ` (${data.provider})` : ""}. EvalLab never
+                calls this model, so there is no prompt to edit or test, and it
+                cannot be picked for a new run.
               </p>
-            </div>
-            <AgentForm
-              defaultValues={{
-                name: data.name,
-                system_prompt: data.system_prompt,
-                model: data.model,
-                temperature: data.temperature,
-                max_tokens: data.max_tokens,
-              }}
-              onSubmit={(v) => updateMutation.mutate(v)}
-              submitLabel="Save changes"
-              isSubmitting={updateMutation.isPending}
-            />
-          </section>
+            </section>
+          ) : (
+            <>
+              <section className="rounded-lg border border-border bg-card p-6">
+                <div className="mb-5 space-y-1">
+                  <h2 className="text-sm font-medium">Edit prompt</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Changing the prompt, model, temperature or max tokens saves
+                    a new version. Runs keep the version they were started with.
+                  </p>
+                </div>
+                <AgentForm
+                  defaultValues={{
+                    name: data.name,
+                    system_prompt: data.system_prompt,
+                    model: data.model,
+                    temperature: data.temperature,
+                    max_tokens: data.max_tokens,
+                  }}
+                  onSubmit={(v) => updateMutation.mutate(v)}
+                  submitLabel="Save changes"
+                  isSubmitting={updateMutation.isPending}
+                />
+              </section>
 
-          <TestPromptTool agentId={data.id} />
+              <TestPromptTool agentId={data.id} />
+            </>
+          )}
         </div>
 
         {/* Right column: version history (sticky on desktop) */}
@@ -246,13 +265,7 @@ function TestPromptTool({ agentId }: { agentId: string }) {
         body: JSON.stringify({ agent_id: agentId, input: text }),
       }),
     onSuccess: (r) => setResult(r),
-    onError: (e) => {
-      if (e instanceof ApiError && e.status === 401) {
-        toast.error("Set NEXT_PUBLIC_API_KEY in apps/web/.env.local");
-      } else {
-        toast.error(e.message);
-      }
-    },
+    onError: (e) => toast.error(e.message),
   });
 
   return (

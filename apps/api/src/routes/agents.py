@@ -108,6 +108,14 @@ async def update_agent(
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
+    if agent.kind == "external" and any(
+        getattr(body, field) is not None for field in VERSIONED_FIELDS
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="This agent is a label for imported outputs. Only its name can change.",
+        )
+
     # Detect whether any prompt-shaping field actually changes.
     bumps_version = False
     for field in VERSIONED_FIELDS:

@@ -43,9 +43,14 @@ export default function RunsPage() {
         title="Runs"
         blurb="One agent scored against one test set. Open a run for its full stats."
         action={
-          <Button asChild variant="primary">
-            <Link href="/runs/new">New run</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="secondary">
+              <Link href="/swaps/import">Import outputs</Link>
+            </Button>
+            <Button asChild variant="primary">
+              <Link href="/runs/new">New run</Link>
+            </Button>
+          </div>
         }
       />
 

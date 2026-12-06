@@ -1,8 +1,15 @@
-from datetime import datetime
-from typing import Literal
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    model_validator,
+)
 
 from src.config import DEFAULT_MODEL
 
@@ -47,6 +54,9 @@ class TestSetUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     domain_context: str | None = None
+    # A JSON schema the outputs are checked against (services/checks.py). Sent
+    # as null, it is removed; left out, it is kept.
+    output_schema: dict[str, Any] | None = None
 
 
 class TestSetRead(BaseModel):
@@ -59,6 +69,7 @@ class TestSetRead(BaseModel):
     name: str
     description: str | None
     domain_context: str | None
+    output_schema: dict[str, Any] | None = None
     case_count: int
     created_at: datetime
     updated_at: datetime
@@ -91,10 +102,22 @@ class AgentUpdate(BaseModel):
     max_tokens: int | None = Field(default=None, ge=1, le=8192)
 
 
-class AgentRead(AgentBase):
+class AgentRead(BaseModel):
+    """Not derived from AgentBase on purpose: an external agent (a label for
+    imported outputs) stores an empty prompt and zeros, which AgentBase's input
+    limits would reject. Reads must not fail on rows the API itself wrote."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    name: str
+    system_prompt: str
+    model: str
+    temperature: float
+    max_tokens: int
+    # "prompt": EvalLab can call it. "external": a label; never called.
+    kind: Literal["prompt", "external"] = "prompt"
+    provider: str | None = None
     created_at: datetime
     updated_at: datetime
     current_version: int = 1
@@ -124,6 +147,300 @@ class CSVUploadRowError(BaseModel):
 class CSVUploadResult(BaseModel):
     created: int
     errors: list[CSVUploadRowError] = []
+
+
+# --- Import of two models' outputs ---
+
+
+class ImportRowError(BaseModel):
+    # For JSONL this is the line number; for CSV the row number with the header
+    # counted as row 1.
+    row: int
+    message: str
+
+
+class ImportResult(BaseModel):
+    """All or nothing: either everything was created, or ``errors`` says why not."""
+
+    created: bool
+    errors: list[ImportRowError] = []
+    cases: int = 0
+    test_set_id: UUID | None = None
+    test_set_snapshot_id: UUID | None = None
+    baseline_run_id: UUID | None = None
+    candidate_run_id: UUID | None = None
+
+
+# --- Swaps ---
+
+
+class SwapCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    baseline_run_id: UUID
+    candidate_run_id: UUID
+    # The largest drop in pass rate the user will accept, in percentage points.
+    tolerance_pp: float = Field(default=5.0, gt=0, le=100)
+    alpha: float = Field(default=0.05, gt=0, lt=0.5)
+
+
+class SwapMethod(BaseModel):
+    name: Literal["percentile_bootstrap"] = "percentile_bootstrap"
+    resamples: int
+    seed: int
+    unit: Literal["case"] = "case"
+    # True when no case flipped to fail and the lower bound was replaced by the
+    # exact bound for zero events (services/swap_verdict.py).
+    zero_count_guard: bool
+    version: int
+
+
+class SwapFlips(BaseModel):
+    to_pass: int
+    to_fail: int
+
+
+class SwapSignTest(BaseModel):
+    p_value: float
+    # The sign test's own reading. Not called a verdict: a swap has one verdict.
+    reading: Literal["likely_real", "inconclusive", "no_flips"]
+
+
+class SwapPinnedRun(BaseModel):
+    """One side of a swap, as fixed at run time. Agent names are not here: they
+    can be renamed, so they label the report without being part of it."""
+
+    run_id: UUID
+    config_hash: str
+    origin: Literal["executed", "rejudged", "imported"]
+    provider: str
+    # From the run's pinned agent version; None if that version was deleted.
+    model: str | None
+
+
+class SwapPinned(BaseModel):
+    """Everything the result was computed from, besides the scores themselves."""
+
+    baseline: SwapPinnedRun
+    candidate: SwapPinnedRun
+    snapshot_id: UUID
+    snapshot_content_hash: str
+    snapshot_backfilled: bool
+    judge_model: str
+    judge_rubric_version: int | None
+    tolerance_pp: float
+    alpha: float
+
+
+SwapCaseOutcome = Literal["both_pass", "both_fail", "to_fail", "to_pass", "excluded", "unpaired"]
+
+
+class SwapCase(BaseModel):
+    """One case with a result in either run, in snapshot order."""
+
+    # Position in the frozen snapshot; None if the case is not in it.
+    position: int | None
+    case_id: UUID
+    baseline_score: int | None
+    candidate_score: int | None
+    outcome: SwapCaseOutcome
+
+
+class SwapPlan(BaseModel):
+    """How many paired cases a tolerance needs (services/planner.py).
+
+    Served by ``GET /swaps/plan`` before a swap, and stored in a swap's result
+    with the agreement measured from its paired cases.
+    """
+
+    tolerance_pp: float
+    alpha: float
+    power: float
+    # Share of paired cases where both models passed or both failed.
+    agreement: float
+    agreement_source: Literal["assumed", "measured"]
+    # Wilson interval at level 1 - alpha; None when the agreement was assumed.
+    agreement_low: float | None
+    agreement_high: float | None
+    # Paired cases needed at that agreement, and at the ends of its interval.
+    cases_needed: int
+    cases_needed_low: int | None
+    cases_needed_high: int | None
+    # The paired cases there are, when known, and whether they are enough.
+    cases: int | None
+    enough: bool | None
+    # The smallest tolerance, in points, those cases could reliably show as
+    # safe if the two models were equally good; None below 10 cases.
+    smallest_tolerance_pp: float | None
+    smallest_tolerance_low_pp: float | None
+    smallest_tolerance_high_pp: float | None
+
+
+class SwapSlice(BaseModel):
+    """One category's share of a swap (services/slices.py). Never a verdict."""
+
+    # The category as first spelled in the snapshot; None for no category.
+    name: str | None
+    paired_cases: int
+    to_fail: int
+    to_pass: int
+    baseline_pass_rate: float
+    candidate_pass_rate: float
+    difference_pp: float
+    # At the swap's level; None when the slice is too small to judge.
+    ci_low_pp: float | None
+    ci_high_pp: float | None
+    zero_count_guard: bool
+    too_small: bool
+
+
+class SwapResult(BaseModel):
+    """Computed once when the swap is created; never recomputed on read.
+
+    Hashed whole into ``report_hash`` (services/swap_report.py), so every field
+    here is a pure function of stored data: no clock, no model call, no live
+    test case.
+    """
+
+    verdict: Literal["safe", "not_safe", "not_enough_data"]
+    reason: Literal[
+        "lower_bound_above_tolerance",
+        "upper_bound_below_tolerance",
+        "interval_crosses_tolerance",
+        "too_few_cases",
+    ]
+    paired_cases: int
+    # Scored in both runs but errored or unscored on at least one side.
+    excluded_errored: int
+    # In one run's results but not the other's.
+    unpaired: int
+    baseline_pass_rate: float
+    candidate_pass_rate: float
+    # Percentage points, candidate minus baseline over the paired cases.
+    difference_pp: float
+    ci_low_pp: float | None
+    ci_high_pp: float | None
+    ci_level: float
+    method: SwapMethod
+    flips: SwapFlips
+    sign_test: SwapSignTest
+    warnings: list[str] = []
+    pinned: SwapPinned
+    # Agent settings besides the model that differ between the two sides
+    # ("system_prompt", "temperature", "max_tokens"); None if one side's
+    # settings are no longer stored.
+    settings_changed: list[str] | None
+    cases: list[SwapCase]
+    # How small a tolerance these cases could confirm; None with no paired case.
+    planner: SwapPlan | None = None
+    # The paired cases split by category, largest drop first; None on a swap
+    # made before slices existed.
+    slices: list[SwapSlice] | None = None
+
+
+class SwapFlipCase(BaseModel):
+    """A case whose pass/fail changed, with its frozen input, for the report."""
+
+    position: int | None
+    case_id: UUID
+    outcome: Literal["to_fail", "to_pass"]
+    baseline_score: int | None
+    candidate_score: int | None
+    input: str | None
+    category: str | None
+    # The slice the case is counted in (services/slices.py); None for no category.
+    slice: str | None = None
+
+
+class SwapVerification(BaseModel):
+    """The stored report against one rebuilt from stored data now."""
+
+    # matches: rebuilt, stored and hashed all agree. differs: something under
+    # the report changed. method_changed: the statistics code is newer than the
+    # report, so a bit-for-bit comparison cannot be made.
+    status: Literal["matches", "differs", "method_changed"]
+    matches: bool
+    stored_hash: str | None
+    recomputed_hash: str
+    stored_method_version: int
+    current_method_version: int
+    # Top-level parts of the result that differ, and the positions of the cases.
+    changed: list[str]
+    changed_cases: list[int]
+
+
+class TrustInterval(BaseModel):
+    value: float | None
+    low: float | None
+    high: float | None
+
+
+class JudgeTrustThresholds(BaseModel):
+    min_labels: int
+    min_per_class: int
+    caution_below: int
+    kappa_floor: float
+
+
+class SwapJudgeTrust(BaseModel):
+    """The judge measured against human labels on a swap's own outputs
+    (services/judge_trust.py). Read live; never part of the hashed report."""
+
+    paired_cases: int
+    # Labelled outputs over both sides, and the human's pass/fail split.
+    labelled: int
+    labelled_baseline: int
+    labelled_candidate: int
+    human_pass: int
+    human_fail: int
+    # Quadratic-weighted kappa over 1-5; TPR and TNR as fractions.
+    kappa: TrustInterval
+    tpr: TrustInterval
+    tnr: TrustInterval
+    baseline_judge_pass_rate: float
+    candidate_judge_pass_rate: float
+    # Pass rates corrected for the judge's errors, as fractions; None when the
+    # judge does no better than chance or a human class is empty.
+    baseline_corrected: TrustInterval
+    candidate_corrected: TrustInterval
+    corrected_difference_pp: TrustInterval
+    undefined_share: float | None
+    # Whether the verdict is shown. "withheld" is a display state, not a verdict.
+    gate: Literal["open", "withheld"]
+    gate_reasons: list[str]
+    caution: str | None
+    level: float
+    resamples: int
+    seed: int
+    thresholds: JudgeTrustThresholds
+
+
+class SwapRunSummary(BaseModel):
+    """How one side of a swap is labelled on screen. Read live; not part of the result."""
+
+    id: UUID
+    agent_name: str
+    agent_version: int | None
+    origin: Literal["executed", "rejudged", "imported"]
+    judge_model: str
+    test_set_id: UUID
+    test_set_name: str
+    config_hash: str
+
+
+class SwapRead(BaseModel):
+    id: UUID
+    name: str
+    baseline_run_id: UUID
+    candidate_run_id: UUID
+    tolerance_pp: float
+    alpha: float
+    result: SwapResult
+    report_hash: str | None
+    created_at: datetime
+    baseline: SwapRunSummary | None
+    candidate: SwapRunSummary | None
+    # Filled on a single swap only, not in the list.
+    flip_cases: list[SwapFlipCase] = []
 
 
 # --- Seed loader ---
@@ -187,6 +504,20 @@ class JudgeRubricCreate(BaseModel):
     note: str | None = None
 
 
+class EndpointIn(BaseModel):
+    """An OpenAI-compatible address to call the agent at, for one run.
+
+    The key is a SecretStr, so it prints as stars. It is held in memory for the
+    run and never stored or returned (services/keyvault.py).
+    """
+
+    base_url: str = Field(..., max_length=2048)
+    api_key: SecretStr = Field(..., min_length=1, max_length=4096)
+    # The calls per minute this run may make there. Its own limit, apart from
+    # Groq's 28: the judge still runs on Groq.
+    rpm: int = Field(default=60, ge=1, le=10_000)
+
+
 class RunStart(BaseModel):
     test_set_id: UUID
     agent_id: UUID
@@ -194,6 +525,33 @@ class RunStart(BaseModel):
     judge_model: str = DEFAULT_MODEL
     # Defaults to the latest rubric. Pin it explicitly to reproduce an older run.
     judge_rubric_id: UUID | None = None
+    # Call the agent here instead of on Groq. Needs ALLOW_CUSTOM_ENDPOINTS.
+    endpoint: EndpointIn | None = None
+
+
+class RunRetry(BaseModel):
+    """A retry of a run whose agent was called at a custom endpoint must bring
+    the key again: it was dropped when the run ended. The address must be the
+    run's own."""
+
+    endpoint: EndpointIn | None = None
+
+
+class RunReplay(BaseModel):
+    """Run an imported run's frozen inputs through a candidate model.
+
+    Makes a prompt agent from these fields and a run that pins the imported
+    run's cases, judge and rubric, so the two runs can form a swap.
+    """
+
+    # The new agent's name. Defaults to the model's.
+    name: str | None = Field(default=None, max_length=200)
+    system_prompt: str = Field(..., min_length=1)
+    model: str = Field(..., min_length=1, max_length=200)
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=512, ge=1, le=8192)
+    # None calls the candidate on Groq.
+    endpoint: EndpointIn | None = None
 
 
 class RunRejudge(BaseModel):
@@ -242,6 +600,9 @@ class CaseResultRead(BaseModel):
     dim_tone: int | None = None
     dim_safety: int | None = None
     error: str | None
+    # Values measured without a model (services/checks.py); null on rows written
+    # before checks existed, which are computed on read where they are needed.
+    checks: dict[str, Any] | None = None
     created_at: datetime
     human_score: HumanScoreRead | None = None
 
@@ -281,7 +642,11 @@ class RunStats(BaseModel):
     tokens_in: int = 0
     tokens_out: int = 0
     tokens_total: int = 0
+    # The cost of the priced calls only. When has_unpriced_calls is true, some
+    # calls went to a model or address with no known rate and the total is
+    # unknown: show it as unknown, never as this figure.
     estimated_cost_usd: float = 0.0
+    has_unpriced_calls: bool = False
 
 
 class RunUsage(BaseModel):
@@ -298,9 +663,9 @@ class RunUsage(BaseModel):
 class RunManifest(BaseModel):
     """Everything that produced a run, plus the hash over it (PRD §D3).
 
-    The first nine fields are exactly what is hashed, in hash order. The two
-    `*_version` integers are display labels for the pinned ids above them and
-    are deliberately *not* part of the digest — the ids already identify them.
+    The first ten fields are exactly what is hashed, in hash order. The fields
+    after them are display labels and history for the pinned ids above, and are
+    deliberately *not* part of the digest — the ids already identify them.
     """
 
     config_hash: str
@@ -315,9 +680,19 @@ class RunManifest(BaseModel):
     judge_model: str
     judge_rubric_id: UUID | None
     test_set_id: UUID
+    # The frozen copy of the cases this run scored (migration 0013).
+    test_set_snapshot_id: UUID | None = None
 
     agent_version: int | None = None
     judge_rubric_version: int | None = None
+    # sha256 over the snapshot's case contents and domain context.
+    snapshot_content_hash: str | None = None
+    # True when the snapshot was rebuilt after the run from the cases as they
+    # stood then, so it may not be exactly what the run saw.
+    snapshot_backfilled: bool | None = None
+    # The run's nine-field hash from before the snapshot joined the hash, if it
+    # existed then. Kept because exports downloaded earlier quote it.
+    config_hash_v1: str | None = None
 
 
 class RunRead(BaseModel):
@@ -341,6 +716,12 @@ class RunRead(BaseModel):
     error: str | None
     # Set when this run re-judged another run's stored outputs.
     source_run_id: UUID | None = None
+    # executed: the agent was called here. rejudged: another run's outputs were
+    # scored again. imported: the outputs came from a file.
+    origin: Literal["executed", "rejudged", "imported"] = "executed"
+    test_set_snapshot_id: UUID | None = None
+    # The address the agent was called at, when not Groq. Never the key.
+    agent_endpoint: str | None = None
 
 
 class RunListItem(BaseModel):
@@ -363,6 +744,8 @@ class RunListItem(BaseModel):
     errored_cases: int
     pass_rate: float | None
     source_run_id: UUID | None = None
+    origin: Literal["executed", "rejudged", "imported"] = "executed"
+    agent_endpoint: str | None = None
 
 
 class FailureCluster(BaseModel):
@@ -379,6 +762,8 @@ class RunDetail(RunRead):
     case_results: list[CaseResultRead]
     stats: RunStats | None
     failure_clusters: list[FailureCluster] | None = None
+    # The run's agent or judge model on the retirement list, if either is.
+    retirements: list["RunRetirement"] = []
 
 
 class CompareInsightContent(BaseModel):
@@ -419,6 +804,52 @@ class PassFlipTest(BaseModel):
     p_value: float
     alpha: float
     verdict: Literal["likely_real", "inconclusive", "no_flips"]
+
+
+class DriftRow(BaseModel):
+    """One check compared across two runs (services/drift.py)."""
+
+    check: Literal[
+        "chars",
+        "words",
+        "tokens",
+        "has_table",
+        "has_heading",
+        "has_list",
+        "has_code_block",
+        "json_valid",
+        "schema_valid",
+        "refusal",
+        "tool_call",
+        "cut_off",
+        "tool_call_changed",
+    ]
+    # number: a mean, in characters, words or tokens. rate: a percentage.
+    kind: Literal["number", "rate"]
+    baseline: float
+    candidate: float
+    # Candidate minus baseline: points for rates, units for numbers.
+    difference: float
+    ci_low: float | None
+    ci_high: float | None
+    flagged: bool
+    n: int
+    case_ids_changed: list[UUID]
+
+
+class DriftReport(BaseModel):
+    """How the two runs' outputs differ in behaviour, case by case. No judge involved."""
+
+    baseline_run_id: UUID
+    candidate_run_id: UUID
+    # Cases with an output in both runs.
+    paired_cases: int
+    checks_version: int
+    has_schema: bool
+    level: float
+    resamples: int
+    seed: int
+    rows: list[DriftRow]
 
 
 class RunCompare(BaseModel):
@@ -579,3 +1010,98 @@ class StudyDetail(BaseModel):
     # Human scores changed after they were first saved. In blind mode the judge's
     # score is revealed on the first save, so these may have been anchored by it.
     human_scores_edited: int
+
+
+# --- Model retirements (services/retirements.py, data/retirements.json) ---
+
+# A model ID as a provider's API takes it: no spaces, or it could never match.
+ModelId = Annotated[str, StringConstraints(pattern=r"^\S+$")]
+
+
+class RetirementEntry(BaseModel):
+    """One model's shutdown, as its provider's deprecation page states it.
+
+    Unknown keys are refused, so a misspelt field fails loudly instead of being
+    dropped. Both dates must be written YYYY-MM-DD.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # As EvalLab names providers: "groq", "openai".
+    provider: str = Field(pattern=r"^[a-z0-9]+$")
+    model: ModelId
+    retires_on: date
+    # Required, but null when the provider names no replacement.
+    replacement: ModelId | None
+    # The provider's own deprecation page.
+    source_url: str = Field(pattern=r"^https://\S+$")
+    # When a person last read that page and confirmed this entry.
+    checked_on: date
+    note: str | None = None
+
+
+class RetirementList(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    about: str = ""
+    entries: list[RetirementEntry]
+
+    @model_validator(mode="after")
+    def _one_entry_per_model(self) -> "RetirementList":
+        seen: set[tuple[str, str]] = set()
+        for entry in self.entries:
+            key = (entry.provider, entry.model)
+            if key in seen:
+                raise ValueError(f"{entry.provider} {entry.model} is listed twice")
+            seen.add(key)
+        return self
+
+
+class RetirementNotice(RetirementEntry):
+    """An entry as it stands today."""
+
+    # retires_on minus today, in UTC days: 0 on the shutdown date, negative after.
+    days_left: int
+    # From the shutdown date on. A Groq model is refused from then.
+    retired: bool
+
+
+class RetirementAgentRef(BaseModel):
+    id: UUID
+    name: str
+    # "provider": the agent's provider and model both matched. "name": the agent
+    # names no provider (outputs imported without one), so only the model did.
+    matched_on: Literal["provider", "name"]
+    # The agent's newest completed run whose judge is still current: the one a
+    # swap to the replacement starts from.
+    latest_run_id: UUID | None
+    # The newest run on the replacement model with the same frozen cases, judge
+    # and rubric, so it can form a swap with latest_run_id.
+    swap_run_id: UUID | None
+    swap_run_status: str | None
+
+
+class RetirementMatch(RetirementNotice):
+    agents: list[RetirementAgentRef]
+    # Some run was scored by this model as its judge.
+    used_as_judge: bool
+
+
+class RunRetirement(RetirementNotice):
+    role: Literal["agent", "judge"]
+    matched_on: Literal["provider", "name"]
+
+
+class Retirements(BaseModel):
+    today: date
+    # The list is only as fresh as its least recently checked entry.
+    oldest_checked_on: date | None
+    days_since_check: int | None
+    # Over 30 days since that check.
+    stale: bool
+    entries: list[RetirementEntry]
+    # Entries some agent or judge uses, soonest first.
+    matches: list[RetirementMatch]
+
+
+RunDetail.model_rebuild()

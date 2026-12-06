@@ -2,8 +2,9 @@
 
 Rates target Groq's published per-token pricing so the dollar figure means
 something even when actually running on Groq's free tier (where the bill is
-$0). Unknown models silently return 0.0 — the run still works; the UI just
-shows ``~$0.00`` and the user knows it's an unmapped model.
+$0). A call is priced only when it went to Groq and its model is in the table
+(``is_priced``). Anything else has an unknown cost: callers report it as
+unknown, never as $0.00, which reads as "free".
 """
 
 from __future__ import annotations
@@ -20,8 +21,14 @@ RATES_PER_M_TOKENS: dict[str, tuple[float, float]] = {
 }
 
 
+def is_priced(model: str | None) -> bool:
+    """True when this Groq model has a rate. Says nothing about other providers."""
+    return model is not None and model in RATES_PER_M_TOKENS
+
+
 def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
-    """Return USD cost for one model call given its token counts."""
+    """USD cost of one Groq call from its token counts; 0.0 for an unpriced model,
+    so check ``is_priced`` before showing the figure."""
     rates = RATES_PER_M_TOKENS.get(model)
     if rates is None:
         return 0.0

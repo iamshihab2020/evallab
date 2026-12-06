@@ -121,6 +121,18 @@ export default function TestSetDetailPage() {
             </p>
           </div>
         )}
+        {data.output_schema && (
+          <div className="rounded-lg border border-border bg-card p-5 space-y-2 fade-up">
+            <h2 className="eyebrow">Output schema</h2>
+            <p className="text-sm text-muted-foreground">
+              Every output is checked against it, with no judge. Compare shows
+              how often each run matches it.
+            </p>
+            <pre className="max-h-64 overflow-auto rounded-md bg-muted/40 p-3 font-mono text-xs">
+              {JSON.stringify(data.output_schema, null, 2)}
+            </pre>
+          </div>
+        )}
         <CasesView testSetId={id} testSetName={data.name} cases={data.cases} />
       </div>
     </div>
@@ -277,11 +289,29 @@ function CasesView({
 
 // --- Edit test set ---
 
+function isJsonObject(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 const editTestSetSchema = z.object({
   name: z.string().min(1).max(255),
   description: z.string().optional(),
   domain_context: z.string().optional(),
+  output_schema: z
+    .string()
+    .optional()
+    .refine((v) => !v?.trim() || isJsonObject(v), {
+      message: "Not a JSON object. Leave it empty for no schema.",
+    }),
 });
+
+const schemaText = (schema: TestSetDetail["output_schema"]) =>
+  schema ? JSON.stringify(schema, null, 2) : "";
 type EditTestSetValues = z.infer<typeof editTestSetSchema>;
 
 function EditTestSetDialog({ testSet }: { testSet: TestSetDetail }) {
@@ -298,6 +328,7 @@ function EditTestSetDialog({ testSet }: { testSet: TestSetDetail }) {
       name: testSet.name,
       description: testSet.description ?? "",
       domain_context: testSet.domain_context ?? "",
+      output_schema: schemaText(testSet.output_schema),
     },
   });
 
@@ -309,6 +340,10 @@ function EditTestSetDialog({ testSet }: { testSet: TestSetDetail }) {
           name: values.name,
           description: values.description || null,
           domain_context: values.domain_context || null,
+          // Null removes the schema; the server refuses keywords it cannot check.
+          output_schema: values.output_schema?.trim()
+            ? JSON.parse(values.output_schema)
+            : null,
         }),
       }),
     onSuccess: () => {
@@ -330,6 +365,7 @@ function EditTestSetDialog({ testSet }: { testSet: TestSetDetail }) {
             name: testSet.name,
             description: testSet.description ?? "",
             domain_context: testSet.domain_context ?? "",
+            output_schema: schemaText(testSet.output_schema),
           });
         }
       }}
@@ -371,6 +407,32 @@ function EditTestSetDialog({ testSet }: { testSet: TestSetDetail }) {
             <p className="text-xs text-muted-foreground">
               Injected into judge / cluster / compare prompts.
             </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="edit-output-schema">Output schema (optional)</Label>
+            <Textarea
+              id="edit-output-schema"
+              rows={5}
+              className="font-mono text-xs"
+              placeholder='{"type": "object", "required": ["answer"]}'
+              aria-invalid={errors.output_schema ? true : undefined}
+              aria-describedby="edit-output-schema-help"
+              {...register("output_schema")}
+            />
+            {errors.output_schema ? (
+              <p className="text-sm text-destructive">
+                {errors.output_schema.message}
+              </p>
+            ) : (
+              <p
+                id="edit-output-schema-help"
+                className="text-xs text-muted-foreground"
+              >
+                A JSON schema every output is checked against. Supported: type,
+                properties, required, items, enum and additionalProperties as
+                true or false.
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type="submit" disabled={mutation.isPending}>
