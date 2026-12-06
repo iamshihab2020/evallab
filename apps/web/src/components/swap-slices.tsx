@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Eye, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -179,6 +179,9 @@ export function WhereItChanged({ swap }: { swap: Swap }) {
             </Button>
           )}
         </div>
+        <p className="text-xs text-muted-foreground print:hidden">
+          Click a case to read both answers side by side.
+        </p>
 
         {(["to_fail", "to_pass"] as const).map((dir) => (
           // Both directions print; on screen only the chosen one shows.
@@ -410,8 +413,11 @@ function FlipRow({
       </span>
       <div className="min-w-0 flex-1 space-y-1.5">
         {canOpen ? (
+          // The mouse way in; the View button is the keyboard one, so this
+          // stays out of the tab order to give each case one stop.
           <button
             type="button"
+            tabIndex={-1}
             onClick={(e) => onOpen(c, e.currentTarget)}
             className="block w-full text-left rounded-sm hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             title="Open both outputs side by side"
@@ -444,6 +450,18 @@ function FlipRow({
         <span className="sr-only"> then </span>
         {c.candidate_score ?? "–"}
       </span>
+      {canOpen && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0 print:hidden"
+          aria-label={`View case ${c.position ?? ""}`.trim()}
+          onClick={(e) => onOpen(c, e.currentTarget)}
+        >
+          <Eye aria-hidden className="h-3.5 w-3.5" />
+          View
+        </Button>
+      )}
     </li>
   );
 }

@@ -1,7 +1,13 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeftRight, ArrowRight, Loader2, Sparkles } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Eye,
+  Loader2,
+  Sparkles,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useRef, useState } from "react";
@@ -434,6 +440,9 @@ function CompareView({ data }: { data: RunCompare }) {
             </button>
           </div>
         </div>
+        <p className="text-xs text-muted-foreground">
+          Click a case to read both answers side by side.
+        </p>
         <Table>
           <TableHeader>
             <TableRow>
@@ -441,6 +450,9 @@ function CompareView({ data }: { data: RunCompare }) {
               <TableHead className="text-right">A</TableHead>
               <TableHead className="text-right">B</TableHead>
               <TableHead className="text-right">Δ</TableHead>
+              <TableHead className="w-0">
+                <span className="sr-only">Open</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -457,17 +469,9 @@ function CompareView({ data }: { data: RunCompare }) {
                   }}
                 >
                   <TableCell className="max-w-md text-sm">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        returnFocus.current = e.currentTarget;
-                        setOpen({ a: r.a, b: r.b });
-                      }}
-                      className="w-full max-w-md truncate text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
+                    <span className="block max-w-md truncate">
                       {extractInput(r.a)}
-                    </button>
+                    </span>
                   </TableCell>
                   <TableCell className="text-right">
                     {r.a.error ? (
@@ -485,6 +489,23 @@ function CompareView({ data }: { data: RunCompare }) {
                   </TableCell>
                   <TableCell className="text-right">
                     <Delta value={r.errored ? null : r.delta} digits={0} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {/* The row opens the dialog for the mouse; this button
+                        shows that it can, and is the keyboard way in. */}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`View case: ${extractInput(r.a).slice(0, 80)}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        returnFocus.current = e.currentTarget;
+                        setOpen({ a: r.a, b: r.b });
+                      }}
+                    >
+                      <Eye aria-hidden className="h-3.5 w-3.5" />
+                      View
+                    </Button>
                   </TableCell>
                 </TableRow>
               );
@@ -545,9 +566,11 @@ function ConfigDiffBanner({ data }: { data: RunCompare }) {
     return (
       <div className="rounded-lg border border-border bg-card p-4 text-sm">
         <p>
-          <span className="font-medium">Identical configuration.</span> Both
-          runs hash to <span className="font-mono">{hash}</span>, so any delta
-          below is run-to-run variation rather than a change you made.
+          <span className="font-medium">Same setup.</span> Both runs used the
+          same prompt, model, settings, judge and cases (setup fingerprint{" "}
+          <span className="font-mono">{hash}</span>). Any difference below
+          comes from the model and the judge answering a little differently
+          each time, not from a change you made.
         </p>
       </div>
     );
